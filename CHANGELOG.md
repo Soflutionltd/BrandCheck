@@ -2,6 +2,27 @@
 
 What changed for users, newest first. Dates are those of the npm publication. This file was rebuilt from the git history, the git tags and the npm registry.
 
+## 1.0.4 (2026-12-01)
+
+**The checks are rewritten. A line is "taken" or "available" only when the source gives a signal that tells the two apart; everything else is "uncertain" or "not verifiable".**
+
+- **Domains are asked at the registry.** The lookup uses RDAP: registered means "taken", absent from the registry means "available". The list of registry servers is downloaded from IANA (`data.iana.org`) once per process. Extensions without a server in that list (on 2026-12-01: `.io`, `.co`, `.eu`) are checked by DNS delegation (NS records), shown as a hint; an extension that does not exist gives "uncertain". The lookup of an IPv4 address is gone, and with it the registered domains without a website that were reported "available".
+- **TikTok and Pinterest are read from a marker in the page**, and **Bluesky from its public API** (`public.api.bsky.app`). In 1.0.3 the first two answered "taken" for names that do not exist, and the third "available" for every name tested.
+- **Instagram, Facebook, Threads and Reddit are no longer requested.** These websites answer the same way whether the account exists or not. The report gives the link to open, with a new status, "non vérifiable".
+- **The App Store and Google Play conclude on the titles of the results only.** "Taken" when a title is the name or starts with the name followed by a separator, "uncertain" otherwise, never "available". The App Store lookup reads 25 results of the French store, where it read 5, and no longer looks at bundle identifiers: in 1.0.3 an identifier that merely contained the name counted as "taken". In 1.0.3 Google Play answered "taken" for names that do not exist.
+- **A handle that is too long for a website is "uncertain"**, and no request is sent to that website: more than 15 characters for X and Snapchat, 18 for Bluesky, 24 for TikTok, 30 for YouTube and Pinterest, 39 for GitHub.
+- **Accented letters keep their base letter.** "Café" is checked as `cafe`, where 1.0.3 dropped the accented letter. When the name that is checked differs from the name as typed, the report says so in its first lines.
+- **No request to INPI any more.** The lookup was refused (HTTP 403) for every name. The report gives two search links, INPI and TMview, as "non vérifiable".
+- **A network error is no longer "taken".** For GitHub and npm, anything other than 200 or 404 is "uncertain". `brandcheck_domains` no longer prints the word "pris" for a lookup that failed.
+- **The report has four statuses** (dispo, pris, incertain, non vérifiable) and a section "À retenir" that lists the domains by status. The sentence that encouraged going ahead when the `.com` and the `.fr` looked free is removed. Every report ends with a reminder that it says nothing about registered trademarks.
+- **A name with no letter and no digit is refused** with an error by `brandcheck` and `brandcheck_social`, where 1.0.3 checked the home pages of the websites.
+- **One time limit and one `User-Agent` for all requests.** Each HTTP request has 10 seconds, body included, and is not tried again. All requests sent by the checks carry the `User-Agent` of a desktop Chrome browser; none carries `depsonar/1.0` any more.
+- **Automated tests.** 27 tests with a simulated network (`npm test`), run by the release workflow before publishing. They make no real call and do not measure the checks against the real websites.
+- The server reports its version as 1.0.4.
+- README and `SECURITY.md` brought in line with the new checks.
+
+Still true: the App Store lookup reads the French store only, hyphens, spaces and other signs are removed from the name before most lookups, and no trademark search is made. See "Known limits" in the README.
+
 ## 1.0.3 (2026-12-01)
 
 **If you run 1.0.2: update. That version did not start when installed from npm.**

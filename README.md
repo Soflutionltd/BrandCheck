@@ -16,30 +16,30 @@
   <a href="https://soflutionltd.github.io/BrandCheck/install.html?name=brandcheck&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImJyYW5kY2hlY2tAbGF0ZXN0Il19"><img src="https://img.shields.io/badge/Install_via-Web-8b5cf6?style=for-the-badge" alt="Install via Web" /></a>
 </p>
 
-> **Version 1.0.2 did not start when installed from npm.** If your MCP config pins `brandcheck@1.0.2`, move to 1.0.3 or later ([CHANGELOG](CHANGELOG.md)).
+> **Versions up to 1.0.3 gave wrong answers on several checks** (registered domains without an IPv4 address, TikTok, Threads, Pinterest, Reddit, Google Play, Bluesky, GitHub on a network error), and version 1.0.2 did not start when installed from npm. Version 1.0.4 rewrites the checks. If your MCP config pins an older version, move to 1.0.4 or later ([CHANGELOG](CHANGELOG.md)).
 
-BrandCheck is a local [MCP](https://modelcontextprotocol.io) server. Connected to an AI assistant (Cursor, Claude Code, the Claude desktop app or any other MCP client), it gives the assistant 3 tools. Given a name, they send up to 26 lookups in parallel and return a report that marks each one "available", "taken" or "uncertain".
+BrandCheck is a local [MCP](https://modelcontextprotocol.io) server. Connected to an AI assistant (Cursor, Claude Code, the Claude desktop app or any other MCP client), it gives the assistant 3 tools. Given a name, a full check sends 21 lookups in parallel and returns a report of 27 lines: the 21 lookups, plus 6 search links for sources that cannot be checked without logging in. Each line is marked "available", "taken", "uncertain" or "not verifiable".
 
-Those three words are guesses made from the outside: a DNS answer, an HTTP status code, a search result. Several of them are wrong in a systematic way, in both directions. The [table below](#what-each-check-does-and-how-far-to-trust-it) says which ones, with what was observed when they were run.
+"Available" and "taken" are read from the outside: a registry answer, an HTTP status code, a marker in a page, a search result. They are hints. "Uncertain" means the source did not answer as expected, and "not verifiable" means no request was sent at all. The [table below](#what-each-check-does-and-how-far-to-trust-it) says what each check does, with what was observed when it was run.
 
 ---
 
 ## Is it for you?
 
 - **Yes, if you are brainstorming names with an AI assistant** and want it to drop the candidates that are obviously in use (a live `.com`, an existing npm package, a GitHub account) before you look closer by hand.
-- **Probably not, if you need to know whether a name can be registered.** BrandCheck does not ask a domain registry or registrar, does not log in to any social network, and does not search a trademark register. "Available" in its report never means "you can register this".
-- **Not for trademark clearance.** The only trademark lookup in the code targets the French INPI and currently returns "uncertain" for every name ([Known limits](#known-limits)). No other office is queried: not EUIPO, not WIPO, not USPTO, not any national office. Similar names, phonetic matches, classes of goods and services, logos, company names and unregistered rights are not looked at. The report is not legal advice and is not a prior-rights search.
+- **Probably not, if you need to know whether a name can be registered.** For a domain, BrandCheck asks the registry whether the name is registered (RDAP), or falls back on a DNS hint when the registry publishes no RDAP server. It does not ask a registrar, so it does not know whether a name absent from the registry is reserved, sold at a premium price or refused. It does not log in to any social network. "Available" in its report never means "you can register this".
+- **Not for trademark clearance.** No trademark register is queried: not INPI, not EUIPO, not WIPO, not USPTO, not any national office. The report only gives two search links to open in a browser (INPI and TMview), marked "not verifiable". Similar names, phonetic matches, classes of goods and services, logos, company names and unregistered rights are not looked at. The report is not legal advice and is not a prior-rights search.
 - **The report is written in French**, and so are the tool descriptions. There is no language option.
-- **Requirements:** Node.js 20 or later, an internet connection, and an MCP client that starts local programs. claude.ai in a web browser and the mobile apps cannot reach a program on your computer. It was run on macOS with Node.js 25 only; Linux, Windows and Node.js 20 were not tested.
+- **Requirements:** Node.js 20 or later, an internet connection, and an MCP client that starts local programs. claude.ai in a web browser and the mobile apps cannot reach a program on your computer. Against the real websites it was run on macOS with Node.js 25 only; Linux, Windows and Node.js 20 were not tested that way.
 
 ## Before you install
 
 - **License.** MIT, as declared in `package.json`. The repository does not contain a `LICENSE` file yet.
-- **What gets installed.** One npm package, about 70 KB unpacked, with two direct dependencies (the MCP SDK and zod) and their own dependencies: 96 packages and about 26 MB on disk in all, measured by installing version 1.0.3 in an empty folder. No native binary. No API key, no account.
+- **What gets installed.** One npm package, about 90 KB unpacked, with two direct dependencies (the MCP SDK and zod) and their own dependencies: 96 packages and about 27 MB on disk in all, measured on 2026-12-01 by installing the 1.0.4 package, built from this repository, in an empty folder. No native binary. No API key, no account.
 - **What runs.** A Node.js process started by your MCP client, with your user's rights, for as long as the client keeps it open. It has no sandbox of its own.
 - **What an agent can do with it.** Send the names it is given to the websites listed under [Your data](#your-data), and read the answers. The tools take a name and a few switches. They do not read or write your files, run no command and change nothing on any website.
 - **It updates itself** from npm when started through its launcher, which is the default since version 1.0.2: it downloads and runs new versions without asking ([Automatic updates](#automatic-updates)). Turn that off with `NO_UPDATE_NOTIFIER=1` or `SOFLUTION_AUTO_UPDATE=0`.
-- **One maintainer, no tests, no outside review.** The repository has no automated test. Nobody outside the publisher has measured the accuracy of the checks or reviewed the code. What is written here can be checked in `src/index.ts` (about 400 lines) and `bin/supervise.cjs`, in the repository: the npm package ships the compiled `dist/` folder, not `src/`.
+- **One maintainer, no outside review.** The repository has 27 automated tests (`npm test`), which the release workflow runs before publishing. They run the rules of each check against a simulated network and make no real call: they show that the code follows its own rules, not that the rules match what the real websites answer. Nobody outside the publisher has measured the checks against the real websites or reviewed the code. What is written here can be checked in `src/checks.ts` (about 470 lines), `src/index.ts` (about 80 lines) and `bin/supervise.cjs`, in the repository: the npm package ships the compiled `dist/` folder, not `src/`.
 
 ## Install
 
@@ -68,7 +68,7 @@ claude mcp add brandcheck -- npx -y brandcheck@latest
 
 Use the same `npx` entry as for Cursor in the client's MCP settings file (for the Claude desktop app, `claude_desktop_config.json`).
 
-To stay on one version, replace `brandcheck@latest` with an exact one, for example `brandcheck@1.0.3`, and turn automatic updates off (see below): a pinned copy started through the launcher still moves to newer versions otherwise.
+To stay on one version, replace `brandcheck@latest` with an exact one, for example `brandcheck@1.0.4`, and turn automatic updates off (see below): a pinned copy started through the launcher still moves to newer versions otherwise.
 
 ### From a clone
 
@@ -115,50 +115,71 @@ Started directly with `node dist/index.js`, BrandCheck does not update itself. T
 
 | Tool | Arguments | What it runs |
 |------|-----------|--------------|
-| `brandcheck` | `name`, and five optional switches, all on by default: `domains`, `social`, `apps`, `trademark`, `tech` | All 26 lookups, or the groups left on |
-| `brandcheck_domains` | `name`, optional `tlds` (list of extensions) | The DNS lookups only. Default extensions: `com`, `fr`, `io`, `co`, `app`, `ai`, `dev`, `org`, `net`, `eu` |
-| `brandcheck_social` | `name` | The 11 social lookups only |
+| `brandcheck` | `name`, and five optional switches, all on by default: `domains`, `social`, `apps`, `trademark`, `tech` | All 21 lookups and the 6 search links, or the groups left on |
+| `brandcheck_domains` | `name`, optional `tlds` (list of extensions) | The domain lookups only. Default extensions: `com`, `fr`, `io`, `co`, `app`, `ai`, `dev`, `org`, `net`, `eu` |
+| `brandcheck_social` | `name` | The 7 social lookups and the 4 social links only |
 
-The 26 lookups are 10 domain extensions, 11 social networks, 2 app stores, 1 trademark lookup, npm and GitHub. They run in parallel. Each HTTP request has a time limit for the server's first answer: 8 seconds (social networks, npm, GitHub) or 10 seconds (app stores, INPI). For the social networks and GitHub, a request that fails or times out is tried once more as a `GET` with a new 8-second limit, so one lookup can take about 16 seconds. Reading the body of an answer and the DNS lookups have no time limit of their own.
+A full check returns 27 lines. 21 are lookups: 10 domain extensions, 7 social networks (X, LinkedIn, YouTube, Snapchat, TikTok, Pinterest, Bluesky), 2 app stores, npm and GitHub. 6 are search links for which no request is sent: 4 social networks (Instagram, Facebook, Threads, Reddit) and 2 trademark databases (INPI, TMview).
 
-**How the name is transformed.** `brandcheck` and `brandcheck_social` lowercase the name and remove every character that is not `a` to `z` or `0` to `9` before the domain, social, npm and GitHub lookups: "My Brand-2" is checked as `mybrand2`, and an accented letter is dropped, not replaced. The app stores and INPI receive the name as typed. `brandcheck_domains` keeps hyphens.
+Each line has one of four statuses, printed in French in the report:
+
+| Status | In the report | Meaning |
+|--------|---------------|---------|
+| available | `✅ Dispo` | The source gave the signal the check reads as "not in use" |
+| taken | `❌ Pris` | The source gave the signal the check reads as "in use" |
+| uncertain | `❓ Incertain` | The source did not answer as expected (error, time limit, block, rate limit, page without the expected marker). The reason is printed. |
+| not verifiable | `🔗 Non vérifiable` | No request was sent. The line only gives a link to open in a browser. |
+
+The lookups run in parallel. Each HTTP request has a time limit of 10 seconds, which covers the answer and the reading of its body. A request that fails or runs out of time is not tried again: the line is "uncertain". The DNS lookups have no time limit of their own.
+
+**How the name is transformed.** Before the domain, social, npm and GitHub lookups, `brandcheck` and `brandcheck_social` remove the accents from the letters, lowercase the name and then remove every character that is not `a` to `z` or `0` to `9`: "Mon Café-2" is checked as `moncafe2`. When the name that is checked differs from the name as typed, the report says so in its first lines. If nothing is left, the tool returns an error and sends no request. The app stores and the two trademark links receive the name as typed. `brandcheck_domains` removes accents too but keeps hyphens; a name that is not a valid domain label (empty, longer than 63 characters, or with a hyphen at either end) gets "uncertain" for every extension, with no request sent.
 
 ### What each check does, and how far to trust it
 
-"Observed" is what one run returned on 2026-12-01, from one computer in France, for three inputs: a well-known brand that holds an account everywhere, and two random strings of letters that exist nowhere. A correct check answers "taken" for the first and "available" for the other two. These websites change their behaviour often and answer differently by country, IP address and request rate, so another run can differ.
+"Observed" is what one run returned on 2026-12-01, from one computer in France, for two inputs: a well-known brand, and a random string of letters that exists nowhere. "Correct" means "taken" for the first and "available" for the second. These websites change their behaviour often and answer differently by country, IP address and request rate, so another run can differ.
 
 | Check | What the code does | Observed |
 |-------|--------------------|----------|
-| Domains | Asks your DNS resolver for an IPv4 address (A record) of `name.tld`. An address means "taken"; "no such domain" or "no A record" means "available". No WHOIS, no RDAP, no registry or registrar is asked. | Correct for 29 of 30. The `.app` domain of the well-known brand is registered but has no A record: reported "available". |
-| X | `HEAD https://x.com/name`. 404 or 410 means "available", 200 means "taken", 403 or 429 means "uncertain". Same rule for every social network below. | Correct for the three inputs. |
-| LinkedIn | `HEAD https://www.linkedin.com/company/name/` (company pages only, not personal profiles) | Correct for the three inputs. |
-| YouTube | `HEAD https://www.youtube.com/@name` | Correct for the three inputs. |
-| Snapchat | `HEAD https://www.snapchat.com/add/name` | Correct for the three inputs. |
-| Instagram | `HEAD https://www.instagram.com/name/` | Not usable: one random string got "uncertain" (HTTP 500), the other "taken". |
-| TikTok | `HEAD https://www.tiktok.com/@name` | Not usable: "taken" for the random strings. |
-| Threads | `HEAD https://www.threads.net/@name` | Not usable: "taken" for the random strings. |
-| Pinterest | `HEAD https://www.pinterest.com/name/` | Not usable: "taken" for the random strings. |
-| Reddit | `HEAD https://www.reddit.com/r/name` (a subreddit, not a user name) | Not usable: "taken" for the random strings. |
-| Facebook | `HEAD https://www.facebook.com/name` | Not usable: "uncertain" (HTTP 400) for every input. |
-| Bluesky | `HEAD https://bsky.app/profile/name.bsky.social` | Not usable: "available" for every input, including the well-known brand. |
-| App Store | iTunes Search API, French store only, first 5 results. "Taken" if a result has exactly that app name, or a bundle identifier that contains the name. | Correct for the three inputs. |
-| Google Play | Downloads the search results page and looks for the name between quotes or tags in the HTML. | Not usable: "taken" for the random strings. |
-| INPI (French trademarks) | `GET https://data.inpi.fr/api/v1/marques?q=name`. On any error, "uncertain" with a link to search by hand. | Not usable: the address answers HTTP 403, so every name gets "uncertain". |
-| npm | `GET https://registry.npmjs.org/name`. 404 means "available". | Correct for the three inputs. |
-| GitHub | `HEAD https://github.com/name` (user or organization). 404 means "available"; anything else means "taken". | Correct for the three inputs. |
+| Domains, extensions with an RDAP server | Downloads the list of registry RDAP servers from `https://data.iana.org/rdap/dns.json`, once per process, then sends `HEAD <server>/domain/name.tld` to the registry of the extension. 200 means "taken" (registered), 404 means "available" (absent from the registry), anything else means "uncertain". If the list cannot be downloaded, these extensions are "uncertain". | Correct for both inputs on the 7 extensions concerned (`.com`, `.fr`, `.app`, `.ai`, `.dev`, `.org`, `.net`). |
+| Domains, extensions without an RDAP server in that list (on 2026-12-01: `.io`, `.co`, `.eu`) | Asks your DNS resolver for the name servers (NS records) of `name.tld`. Name servers found means "taken". "No such domain" means "available" if the extension itself exists, and "uncertain" if it does not. Any other DNS answer means "uncertain". The report presents this result as a DNS hint. | Correct for both inputs on the 3 extensions concerned. |
+| Handle length (X, Snapchat, Bluesky, TikTok, YouTube, Pinterest, GitHub) | Before any request, the name is compared with a maximum length written in the code: 15 characters for X and Snapchat, 18 for Bluesky, 24 for TikTok, 30 for YouTube and Pinterest, 39 for GitHub. A longer name gets "uncertain" and no request is sent to that website. LinkedIn has no maximum in the code. | Not applicable: both inputs were shorter. |
+| X | `HEAD https://x.com/name`. 200 means "taken", 404 or 410 means "available", anything else means "uncertain". Same rule for the three networks below. | Correct for both inputs. |
+| LinkedIn | `HEAD https://www.linkedin.com/company/name/` (company pages only, not personal profiles) | Correct for both inputs. |
+| YouTube | `HEAD https://www.youtube.com/@name` | Correct for both inputs. |
+| Snapchat | `HEAD https://www.snapchat.com/add/name` | Correct for both inputs. |
+| TikTok | `GET https://www.tiktok.com/@name`, then looks in the page for the name as the account's identifier ("taken") or for one of two error codes ("available"). Neither found, or a status other than 200: "uncertain". | Correct for both inputs. |
+| Pinterest | `GET https://www.pinterest.com/name/`, then looks in the page for the name as a user name ("taken") or for the text "User not found" ("available"). Neither found, or a status other than 200: "uncertain". | Correct for both inputs. |
+| Bluesky | `GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=name.bsky.social`. 200 with an identifier means "taken"; 400 with "Unable to resolve handle" means "available"; anything else means "uncertain". | "Available" for both inputs, which is exact: the well-known brand has no `name.bsky.social` account. An account that uses its own domain as a handle is not seen. |
+| Instagram, Facebook, Threads, Reddit | No request. These websites answer the same way whether the account exists or not without logging in, so the line is "not verifiable" and gives the link to open. | Not applicable. |
+| App Store | iTunes Search API, French store only, first 25 results. Only the titles are read. "Taken" if a title is the name, or starts with the name followed by a separator (a space, a colon, a hyphen, any character that is neither a letter nor a digit). Otherwise "uncertain". Never "available". | "Taken" for the well-known brand (title of its app), "uncertain" for the random string. |
+| Google Play | Downloads the search results page and reads the titles of the results. Same rule on titles as the App Store. Otherwise "uncertain", with the number of titles read. Never "available". | "Taken" for the well-known brand, "uncertain" for the random string. |
+| INPI, TMview (trademarks) | No request. Two search links, "not verifiable". | Not applicable. |
+| npm | `GET https://registry.npmjs.org/name`. 200 means "taken", 404 means "available", anything else means "uncertain". | Correct for both inputs. |
+| GitHub | `HEAD https://github.com/name` (user or organization). 200 means "taken", 404 means "available", anything else means "uncertain". | Correct for both inputs. |
 
 ### The report
 
-A Markdown text in French: a count of "dispo", "pris" and "incertain", one table per group with a link for each lookup, then a short recommendation. An excerpt, for a random string:
+A Markdown text in French: the name that was checked when it differs from the name as typed, a count of the four statuses ("dispo", "pris", "incertain", "non vérifiable"), one table per group with a link for each line, then a section named "À retenir". An excerpt, produced on 2026-12-01 for a random string:
 
 ```
-| .com | ✅ Dispo | https://zqxvkwplomtrf.com |
-| X (Twitter) | ✅ Dispo | https://x.com/zqxvkwplomtrf |
-| TikTok | ❌ Pris | https://www.tiktok.com/@zqxvkwplomtrf |
-| Google Play | ❌ Pris | https://play.google.com/store/search?q=zqxvkwplomtrf&c=apps |
+**Résumé:** ✅ 19 dispo · ❌ 0 pris · ❓ 2 incertain · 🔗 6 non vérifiable
+
+| .com | ✅ Dispo (absent du registre (un nom peut rester réservé ou premium)) | https://zqxvkwplomtrf.com |
+| .io | ✅ Dispo (aucune délégation DNS (indice DNS, ce registre n'est pas interrogeable)) | https://zqxvkwplomtrf.io |
+| TikTok | ✅ Dispo | https://www.tiktok.com/@zqxvkwplomtrf |
+| Instagram | 🔗 Non vérifiable (ouvrir le lien : ce site répond pareil que le compte existe ou non) | https://www.instagram.com/zqxvkwplomtrf/ |
+| App Store | ❓ Incertain (aucun résultat dans la boutique française) | https://apps.apple.com/search?term=zqxvkwplomtrf |
+| Google Play | ❓ Incertain (aucun titre lisible dans la page de résultats) | https://play.google.com/store/search?q=zqxvkwplomtrf&c=apps&hl=en |
+| INPI (marques françaises) | 🔗 Non vérifiable (recherche à faire dans le navigateur : aucune base de marques n'est interrogée) | https://data.inpi.fr/search?q=zqxvkwplomtrf&type=brands |
+
+## 💡 À retenir
+
+Domaines : libres .com, .fr, .io, .co, .app, .ai, .dev, .org, .net, .eu ; pris aucun ; sans verdict aucun.
+
+⚠️ Ce tri ne dit rien des marques déposées. Avant d'utiliser le nom, fais une recherche d'antériorité (INPI, TMview) ou consulte un conseil en propriété industrielle.
 ```
 
-The recommendation has two parts. The first looks at the `.com` and the `.fr` only: when both look free it encourages you to go ahead, whatever the other lookups returned, including when the trademark lookup failed. The second is a sentence about INPI, added only when the INPI lookup gives an answer, which it currently never does. With `domains` switched off and no INPI answer, the heading is printed with nothing under it. Do not read the recommendation as a conclusion.
+"À retenir" does not recommend anything. When domains were checked, it lists the extensions by status (free, taken, without a verdict). It always ends with the same reminder: the report says nothing about registered trademarks, and a prior-rights search or a trademark attorney is needed before using the name. `brandcheck_domains` returns a shorter text: one line per extension with its status and the reason.
 
 ---
 
@@ -168,16 +189,18 @@ BrandCheck has no telemetry, no analytics, no account and no API key. It stores 
 
 | When | Where | What is sent |
 |------|-------|--------------|
-| Domain lookups | The DNS resolver configured on your computer (your internet provider's, or the one you chose) | `name.tld` for each extension |
-| Social lookups | `x.com`, `www.instagram.com`, `www.tiktok.com`, `www.linkedin.com`, `www.facebook.com`, `www.youtube.com`, `www.threads.net`, `www.pinterest.com`, `www.reddit.com`, `www.snapchat.com`, `bsky.app` | The name, in the address of the page. Redirects are followed, so other hosts of the same companies can be reached. |
+| Domain lookups, first one of each process | `data.iana.org` | A request for the list of registry RDAP servers. Not the names. |
+| Domain lookups, extensions with an RDAP server | The RDAP server that the IANA list gives for the extension. On 2026-12-01, for the default extensions: `rdap.verisign.com` (`.com`, `.net`), `rdap.nic.fr` (`.fr`), `pubapi.registry.google` (`.app`, `.dev`), `rdap.identitydigital.services` (`.ai`), `rdap.publicinterestregistry.org` (`.org`). Other extensions passed in `tlds` reach other registries. | `name.tld`, in the address |
+| Domain lookups, extensions without an RDAP server (on 2026-12-01: `.io`, `.co`, `.eu`) | The DNS resolver configured on your computer (your internet provider's, or the one you chose) | `name.tld`, then the extension alone when the name is not found |
+| Social lookups | `x.com`, `www.linkedin.com`, `www.youtube.com`, `www.snapchat.com`, `www.tiktok.com`, `www.pinterest.com`, `public.api.bsky.app` | The name, in the address of the page or of the API call. Redirects are followed, so other hosts of the same companies can be reached. |
 | App store lookups | `itunes.apple.com`, `play.google.com` | The name, as a search query |
-| Trademark lookup | `data.inpi.fr` | The name, as a search query |
 | npm and GitHub lookups | `registry.npmjs.org`, `github.com` | The name, in the address |
 | Update check | `registry.npmjs.org` | A request for the latest `brandcheck` version. Not the names. |
 | Automatic update | The npm registry configured on your computer | An ordinary `npm install brandcheck@<version>` |
 
-- **The requests do not say they come from BrandCheck.** The social, GitHub and Google Play requests carry the `User-Agent` of a desktop Chrome browser, and the INPI request carries `depsonar/1.0`. Some of these websites forbid automated requests in their terms of use; the default full check sends 16 HTTP requests per name.
-- **Timing.** A name you check before registering anything is visible to those websites and to your DNS resolver before you own it.
+- **Not contacted:** `www.instagram.com`, `www.facebook.com`, `www.threads.com`, `www.reddit.com`, `data.inpi.fr` and `www.tmdn.org` (TMview). The report only prints a link to them, with the name in it. The name reaches them if you, or your assistant, open the link.
+- **The requests do not say they come from BrandCheck.** Every request sent by a check carries the `User-Agent` of a desktop Chrome browser and `Accept-Language: en`: the social networks, the app stores, GitHub, and also the IANA list, the registries' RDAP servers, the Bluesky API and the npm registry. The update check sets no `User-Agent` of its own. Some of these websites forbid automated requests in their terms of use; on 2026-12-01 a default full check sent 18 HTTP requests per name (7 to registries, 7 to social networks, 2 to app stores, npm and GitHub), one more for the IANA list on the first check of a process, and DNS queries for 3 extensions.
+- **Timing.** A name you check before registering anything is visible to those websites, to the domain registries and to your DNS resolver before you own it.
 - **The report goes to your MCP client** and to the model behind it, like any tool result.
 - **Files written:** `~/.soflution/mcp/brandcheck/` (`state.json`, `install.lock`, one folder per downloaded version), only when automatic updates are on. With `npx`, npm also keeps the package in its own cache (`~/.npm/_npx/`).
 
@@ -195,36 +218,46 @@ Nothing else is left on the machine: no scheduled job, no config file, no log.
 **Installation**
 
 - **Version 1.0.2 did not start when installed from npm** (a compiled file was missing from the package). Fixed in 1.0.3: see the [CHANGELOG](CHANGELOG.md).
-- No `LICENSE` file in the repository, no automated test, and the package was run on macOS only.
-- **Dependencies.** Up to version 1.0.2, `npm audit` reported known vulnerabilities in 12 packages of the pinned dependency tree, brought by the MCP SDK. With the dependencies pinned for 1.0.3, `npm audit` reported none on 2026-12-01. An `npx` install resolves dependencies afresh, so this can change with later advisories.
+- No `LICENSE` file in the repository. Against the real websites, the package was run on macOS only.
+- **Dependencies.** Up to version 1.0.2, `npm audit` reported known vulnerabilities in 12 packages of the pinned dependency tree, brought by the MCP SDK. With the dependencies pinned since 1.0.3, `npm audit` reported none on 2026-12-01. An `npx` install resolves dependencies afresh, so this can change with later advisories.
 - **Node.js 18 is no longer accepted.** A dependency of the MCP SDK (`@hono/node-server`) requires Node.js 20.
 
 **"Available" that is wrong**
 
-- **Domains.** A registered domain with no IPv4 address is reported "available": a domain kept without a website, used for email only, reachable over IPv6 only, on hold, or reserved by its registry. An extension that does not exist is reported "available" too.
-- **Bluesky** answered "available" for every name tested.
-- **App Store.** Only the French store and the first 5 results are read. An app that exists in another country, or sits lower in the results, is missed.
-- **`brandcheck_social` and `brandcheck`** remove hyphens, spaces, dots and underscores from the name. The handle that is checked can differ from the one you typed.
+- **Domains, registry answer.** A 404 from the registry's RDAP server means the name is absent from the registry. It can still be reserved by the registry, blocked, or sold at a premium price: "available" does not mean it can be bought.
+- **Domains, DNS hint** (extensions without an RDAP server in the IANA list; on 2026-12-01 `.io`, `.co` and `.eu`). The check only sees a delegation. A domain that is registered but has no name servers, for example on hold, is reported "available".
+- **X, LinkedIn, YouTube, Snapchat.** A 404 means there is no public page at that address. A handle that is reserved, suspended or deactivated can answer the same way.
+- **Bluesky.** Only `name.bsky.social` is asked. An account that uses its own domain as a handle is not seen.
+- **Handle rules.** Only the maximum lengths listed in the table above are checked, and they are written in the code: they do not follow a website that changes its rules. Minimum lengths, allowed characters and the other naming rules of each website are not checked, so a name that a website would refuse can still be reported "available".
+- **`brandcheck_social` and `brandcheck`** remove hyphens, spaces, dots and underscores from the name, and accents from its letters. The handle that is checked can differ from the one you typed; the report prints it.
 
 **"Taken" that is wrong**
 
-- **TikTok, Threads, Pinterest, Reddit and Google Play** answered "taken" for names that do not exist. Instagram did so on one of two tries.
-- **GitHub.** Any answer other than 404 counts as "taken", including a timeout, a rate limit or no network.
-- **App Store.** A bundle identifier that merely contains the name counts as "taken": a short name matches unrelated apps.
-- **`brandcheck_domains`** prints a lookup that failed (DNS error, timeout) with a question mark followed by the word "pris" (taken).
+- **App Store and Google Play.** A title that starts with the name followed by a separator counts as "taken". When the name is a common word, an unrelated app whose title begins with that word matches.
+- **LinkedIn** is checked for company pages only, and **GitHub** answers 200 for a user as well as for an organization, although the line is labelled "GitHub (org)".
+
+**"Uncertain" that you will see often**
+
+- **App Store and Google Play** never answer "available". They answer "taken" when a result title is the name or starts with it, and "uncertain" in every other case. The App Store lookup reads the French store and its first 25 results only: an app that exists in another country, or sits lower in the results, is missed.
+- **Long names.** A name longer than a website's maximum handle length is "uncertain" for that website.
+- **TikTok, Pinterest and Google Play** are read from markers in the page: JSON fields and a text for the first two, two CSS class names for the titles of Google Play. These websites can change their pages without notice. The checks then answer "uncertain" until the markers are updated in the code.
+- **Registries limit request rates.** An RDAP server that answers anything other than 200 or 404 (for example 429), or does not answer within 10 seconds, gives "uncertain". If the IANA list cannot be downloaded, every extension that depends on it is "uncertain"; the download is tried again at the next check.
+- Many calls in a row from the same IP address can be blocked or rate-limited by any of these websites, which turns answers into "uncertain".
 
 **Not checked at all**
 
-- **Trademarks.** The INPI lookup fails for every name, and no other trademark office is in the code. Had it answered, the code would only have compared the name with the first 5 results of a text search.
+- **Trademarks.** No trademark database is queried. The report gives two search links (INPI, TMview) and nothing else.
+- **Instagram, Facebook, Threads and Reddit.** No request is sent. The report gives the link to open.
 - Whether a domain can be bought, its price, premium or reserved names, extensions other than the ten listed (unless you pass `tlds`).
 - Whether a social handle can be created: reserved, banned or deactivated accounts, and each network's naming rules.
 - Company registers, a competitor using the name under another spelling, search engine results.
-- A name with no letter from `a` to `z` and no digit (for example a name written in another alphabet) is reduced to an empty string. The report is then about the home pages of the websites, not about the name.
+- A name with no letter from `a` to `z` and no digit (for example a name written in another alphabet) cannot be checked: `brandcheck` and `brandcheck_social` return an error.
 
 **Reliability**
 
-- The rules rely on status codes and page content that these websites change without notice. The "Observed" column is one run, not a measurement. There is no retry and no cache.
-- Many calls in a row from the same IP address can be rate-limited, which turns answers into "uncertain" or into a wrong "taken".
+- The rules rely on status codes, registry answers and page content that these websites change without notice. The "Observed" column is one run, for two names, from one computer: it is not a measurement.
+- The 27 automated tests use a simulated network. They do not tell whether the real websites still answer the way the rules expect.
+- There is no retry, and no cache apart from the IANA list, which is kept in memory for the life of the process.
 
 ## Changelog and security
 
