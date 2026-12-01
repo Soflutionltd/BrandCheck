@@ -1,7 +1,7 @@
 {
   "name": "brandcheck",
   "version": "1.0.2",
-  "description": "MCP server to check brand name availability across domains, social media, app stores, and trademark registries",
+  "description": "MCP server that gives an AI assistant a first look at whether a name is already in use on domain names, social networks, app stores, npm and GitHub. A pre-check, not a trademark search.",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
@@ -36,7 +36,7 @@
   "bugs": {
     "url": "https://github.com/Soflutionltd/BrandCheck/issues"
   },
-  "author": "Soflution Ltd",
+  "author": "Soflution",
   "engines": {
     "node": ">=18.17"
   }
