@@ -1,6 +1,6 @@
 {
   "name": "brandcheck",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "MCP server that gives an AI assistant a first look at whether a name is already in use on domain names, social networks, app stores, npm and GitHub. A pre-check, not a trademark search.",
   "type": "module",
   "main": "dist/index.js",
@@ -11,7 +11,8 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "start": "node dist/index.js",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "test": "npm run build && node --test test/checks.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
