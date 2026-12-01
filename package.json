@@ -14,7 +14,8 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.1"
+    "@modelcontextprotocol/sdk": "^1.12.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -39,5 +40,12 @@
   "author": "Soflution",
   "engines": {
     "node": ">=18.17"
-  }
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ]
 }
