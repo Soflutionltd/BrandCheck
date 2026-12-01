@@ -34,7 +34,7 @@ BrandCheck is a local [MCP](https://modelcontextprotocol.io) server. Connected t
 
 ## Before you install
 
-- **License.** MIT, as declared in `package.json`. The repository does not contain a `LICENSE` file yet.
+- **License.** MIT: see [LICENSE](LICENSE).
 - **What gets installed.** One npm package, about 90 KB unpacked, with two direct dependencies (the MCP SDK and zod) and their own dependencies: 96 packages and about 27 MB on disk in all, measured on 2026-12-01 by installing the 1.0.4 package, built from this repository, in an empty folder. No native binary. No API key, no account.
 - **What runs.** A Node.js process started by your MCP client, with your user's rights, for as long as the client keeps it open. It has no sandbox of its own.
 - **What an agent can do with it.** Send the names it is given to the websites listed under [Your data](#your-data), and read the answers. The tools take a name and a few switches. They do not read or write your files, run no command and change nothing on any website.
@@ -218,7 +218,7 @@ Nothing else is left on the machine: no scheduled job, no config file, no log.
 **Installation**
 
 - **Version 1.0.2 did not start when installed from npm** (a compiled file was missing from the package). Fixed in 1.0.3: see the [CHANGELOG](CHANGELOG.md).
-- No `LICENSE` file in the repository. Against the real websites, the package was run on macOS only.
+- Against the real websites, the package was run on macOS only.
 - **Dependencies.** Up to version 1.0.2, `npm audit` reported known vulnerabilities in 12 packages of the pinned dependency tree, brought by the MCP SDK. With the dependencies pinned since 1.0.3, `npm audit` reported none on 2026-12-01. An `npx` install resolves dependencies afresh, so this can change with later advisories.
 - **Node.js 18 is no longer accepted.** A dependency of the MCP SDK (`@hono/node-server`) requires Node.js 20.
 
@@ -270,4 +270,4 @@ Nothing else is left on the machine: no scheduled job, no config file, no log.
 
 ## License
 
-MIT, as declared in `package.json`. Published by Soflution.
+MIT: see [LICENSE](LICENSE). Published by Soflution.
