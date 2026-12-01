@@ -16,7 +16,7 @@
   <a href="https://soflutionltd.github.io/BrandCheck/install.html?name=brandcheck&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImJyYW5kY2hlY2tAbGF0ZXN0Il19"><img src="https://img.shields.io/badge/Install_via-Web-8b5cf6?style=for-the-badge" alt="Install via Web" /></a>
 </p>
 
-> **State of the npm package on 2026-12-01.** Version 1.0.2, the current `latest`, does not start when installed from npm: a compiled file is missing from the package ([Known limits](#known-limits)). Both buttons above and every `brandcheck@latest` command install that version. Until a fixed version is published, use `brandcheck@1.0.1` or a clone ([Install](#install)).
+> **Version 1.0.2 did not start when installed from npm.** If your MCP config pins `brandcheck@1.0.2`, move to 1.0.3 or later ([CHANGELOG](CHANGELOG.md)).
 
 BrandCheck is a local [MCP](https://modelcontextprotocol.io) server. Connected to an AI assistant (Cursor, Claude Code, the Claude desktop app or any other MCP client), it gives the assistant 3 tools. Given a name, they send up to 26 lookups in parallel and return a report that marks each one "available", "taken" or "uncertain".
 
@@ -30,43 +30,45 @@ Those three words are guesses made from the outside: a DNS answer, an HTTP statu
 - **Probably not, if you need to know whether a name can be registered.** BrandCheck does not ask a domain registry or registrar, does not log in to any social network, and does not search a trademark register. "Available" in its report never means "you can register this".
 - **Not for trademark clearance.** The only trademark lookup in the code targets the French INPI and currently returns "uncertain" for every name ([Known limits](#known-limits)). No other office is queried: not EUIPO, not WIPO, not USPTO, not any national office. Similar names, phonetic matches, classes of goods and services, logos, company names and unregistered rights are not looked at. The report is not legal advice and is not a prior-rights search.
 - **The report is written in French**, and so are the tool descriptions. There is no language option.
-- **Requirements:** Node.js 18.17 or later, an internet connection, and an MCP client that starts local programs. claude.ai in a web browser and the mobile apps cannot reach a program on your computer. It was run on macOS only; Linux and Windows were not tested.
+- **Requirements:** Node.js 20 or later, an internet connection, and an MCP client that starts local programs. claude.ai in a web browser and the mobile apps cannot reach a program on your computer. It was run on macOS with Node.js 25 only; Linux, Windows and Node.js 20 were not tested.
 
 ## Before you install
 
 - **License.** MIT, as declared in `package.json`. The repository does not contain a `LICENSE` file yet.
-- **What gets installed.** One npm package, about 77 KB unpacked, with one direct dependency (the MCP SDK) and its own dependencies, about 90 packages in total. No native binary. No API key, no account.
+- **What gets installed.** One npm package, about 70 KB unpacked, with two direct dependencies (the MCP SDK and zod) and their own dependencies: 96 packages and about 26 MB on disk in all, measured by installing version 1.0.3 in an empty folder. No native binary. No API key, no account.
 - **What runs.** A Node.js process started by your MCP client, with your user's rights, for as long as the client keeps it open. It has no sandbox of its own.
 - **What an agent can do with it.** Send the names it is given to the websites listed under [Your data](#your-data), and read the answers. The tools take a name and a few switches. They do not read or write your files, run no command and change nothing on any website.
 - **It updates itself** from npm when started through its launcher, which is the default since version 1.0.2: it downloads and runs new versions without asking ([Automatic updates](#automatic-updates)). Turn that off with `NO_UPDATE_NOTIFIER=1` or `SOFLUTION_AUTO_UPDATE=0`.
-- **One maintainer, no tests, no outside review.** The repository has no automated test. Nobody outside the publisher has measured the accuracy of the checks or reviewed the code. What is written here can be checked in `src/index.ts` (about 400 lines) and `bin/supervise.cjs`.
+- **One maintainer, no tests, no outside review.** The repository has no automated test. Nobody outside the publisher has measured the accuracy of the checks or reviewed the code. What is written here can be checked in `src/index.ts` (about 400 lines) and `bin/supervise.cjs`, in the repository: the npm package ships the compiled `dist/` folder, not `src/`.
 
 ## Install
 
-Version 1.0.2 from npm exits at start-up with `ERR_MODULE_NOT_FOUND` (checked on 2026-12-01 with `npx -y brandcheck@latest`). Two ways to run BrandCheck today:
+### Cursor
 
-### From npm, pinned to 1.0.1
-
-In `~/.cursor/mcp.json`, in the Claude desktop app's `claude_desktop_config.json`, or in the MCP settings file of another client:
+Click **Install in Cursor** at the top of this page, or add this to `~/.cursor/mcp.json` and restart Cursor:
 
 ```json
 {
   "mcpServers": {
     "brandcheck": {
       "command": "npx",
-      "args": ["-y", "brandcheck@1.0.1"]
+      "args": ["-y", "brandcheck@latest"]
     }
   }
 }
 ```
 
-Claude Code:
+### Claude Code
 
 ```bash
-claude mcp add brandcheck -- npx -y brandcheck@1.0.1
+claude mcp add brandcheck -- npx -y brandcheck@latest
 ```
 
-Version 1.0.1 has the same three tools and the same checks. It has no launcher, so it never updates itself and never contacts npm for a version check. It reports itself as "1.0.0" to the client.
+### Any other MCP client
+
+Use the same `npx` entry as for Cursor in the client's MCP settings file (for the Claude desktop app, `claude_desktop_config.json`).
+
+To stay on one version, replace `brandcheck@latest` with an exact one, for example `brandcheck@1.0.3`, and turn automatic updates off (see below): a pinned copy started through the launcher still moves to newer versions otherwise.
 
 ### From a clone
 
@@ -88,9 +90,7 @@ cd BrandCheck && npm install && npm run build
 
 Restart the client after editing its config.
 
-### Once a fixed version is on npm
-
-The usual entry is `"args": ["-y", "brandcheck@latest"]`, or `claude mcp add brandcheck -- npx -y brandcheck@latest`. That is also what the **Install in Cursor** button writes.
+### Web install page
 
 The **Install via Web** button opens a page hosted in this repository's GitHub Pages ([`docs/install.html`](docs/install.html)). It shows the same JSON entry and the Cursor button. On load, it also sends one request to `http://localhost:24680/api/install` on your own computer, the address of McpHub, another program of the same publisher. If nothing listens there, nothing happens.
 
@@ -100,10 +100,10 @@ This applies to version 1.0.2 and later, started through `bin/supervise.cjs` (th
 
 The MCP client talks to that small supervisor, which stays connected while the server runs behind it as a child process. Ten seconds after start-up and then every 6 hours, the supervisor asks `registry.npmjs.org` for the latest `brandcheck` version. When there is a newer one, it runs `npm install` for it in the background, into `~/.soflution/mcp/brandcheck/<version>/`, and switches to it as soon as no request is in flight. The client is told that the tool list may have changed. A version that stops within 30 seconds of its start, or does not answer the MCP handshake, is dropped: the previous one keeps running and that version is not picked again on that machine.
 
-- **What protects the download:** npm checks the integrity of each package against the registry. Version 1.0.2 carries an npm provenance attestation and was published from GitHub Actions, with an npm token stored as a repository secret. The supervisor does not verify a signature of its own: it trusts the npm registry and the publisher's npm account. Whoever controls that account can run code on the machines that have automatic updates on.
+- **What protects the download:** npm checks the integrity of each package against the registry. The release workflow ([`.github/workflows/release.yml`](.github/workflows/release.yml)) builds the package on GitHub Actions and runs `npm publish --provenance`, authenticated by an npm token held in a GitHub Actions secret named `NPM_TOKEN`. It does not use npm Trusted Publishing: without that secret the publish step is skipped. Version 1.0.2 was published that way and carries a provenance attestation in the npm registry. The supervisor does not verify a signature of its own: it trusts the npm registry and the publisher's npm account. Whoever controls that account can run code on the machines that have automatic updates on.
 - **What it needs:** `npm` on the machine. Without it, the installed version keeps running.
-- **What it sends:** the request for the latest version. Nothing about your machine or the names you checked.
-- **How to turn it off:** start BrandCheck with `NO_UPDATE_NOTIFIER=1` or `SOFLUTION_AUTO_UPDATE=0`. It is also off when `CI` is set. No check, no install, no switch.
+- **What it sends:** the request for the latest version, then, when there is one to install, the requests `npm install` makes on its own to the registry configured for npm (package metadata and downloads for `brandcheck` and its dependencies). Nothing about the names you checked.
+- **How to turn it off:** start BrandCheck with `NO_UPDATE_NOTIFIER` set to any non-empty value (for example `1`) or with `SOFLUTION_AUTO_UPDATE=0`. It is also off when `CI` is set to a non-empty value. No check, no install, no switch.
 
 Started directly with `node dist/index.js`, BrandCheck does not update itself. Three seconds after start-up it asks `registry.npmjs.org` for the latest version once, and if there is a newer one it appends a one-line notice to its first tool result. `NO_UPDATE_NOTIFIER=1` turns that off too.
 
@@ -119,7 +119,7 @@ Started directly with `node dist/index.js`, BrandCheck does not update itself. T
 | `brandcheck_domains` | `name`, optional `tlds` (list of extensions) | The DNS lookups only. Default extensions: `com`, `fr`, `io`, `co`, `app`, `ai`, `dev`, `org`, `net`, `eu` |
 | `brandcheck_social` | `name` | The 11 social lookups only |
 
-The 26 lookups are 10 domain extensions, 11 social networks, 2 app stores, 1 trademark lookup, npm and GitHub. They run in parallel. HTTP requests are abandoned after 8 seconds (social networks, npm, GitHub) or 10 seconds (app stores, INPI).
+The 26 lookups are 10 domain extensions, 11 social networks, 2 app stores, 1 trademark lookup, npm and GitHub. They run in parallel. Each HTTP request has a time limit for the server's first answer: 8 seconds (social networks, npm, GitHub) or 10 seconds (app stores, INPI). For the social networks and GitHub, a request that fails or times out is tried once more as a `GET` with a new 8-second limit, so one lookup can take about 16 seconds. Reading the body of an answer and the DNS lookups have no time limit of their own.
 
 **How the name is transformed.** `brandcheck` and `brandcheck_social` lowercase the name and remove every character that is not `a` to `z` or `0` to `9` before the domain, social, npm and GitHub lookups: "My Brand-2" is checked as `mybrand2`, and an accented letter is dropped, not replaced. The app stores and INPI receive the name as typed. `brandcheck_domains` keeps hyphens.
 
@@ -158,7 +158,7 @@ A Markdown text in French: a count of "dispo", "pris" and "incertain", one table
 | Google Play | ❌ Pris | https://play.google.com/store/search?q=zqxvkwplomtrf&c=apps |
 ```
 
-The recommendation is computed from two lookups only, the `.com` and the `.fr`. When both look free it encourages you to go ahead, whatever the other 24 lookups returned, including when the trademark lookup failed. Do not read it as a conclusion.
+The recommendation has two parts. The first looks at the `.com` and the `.fr` only: when both look free it encourages you to go ahead, whatever the other lookups returned, including when the trademark lookup failed. The second is a sentence about INPI, added only when the INPI lookup gives an answer, which it currently never does. With `domains` switched off and no INPI answer, the heading is printed with nothing under it. Do not read the recommendation as a conclusion.
 
 ---
 
@@ -185,7 +185,8 @@ BrandCheck has no telemetry, no analytics, no account and no API key. It stores 
 
 1. Remove the `brandcheck` entry from your MCP client's config (Claude Code: `claude mcp remove brandcheck`) and restart the client.
 2. Delete the downloaded versions: `rm -rf ~/.soflution/mcp/brandcheck`
-3. If you installed it globally: `npm uninstall -g brandcheck`. A clone is removed by deleting its folder. The `npx` copy lives in npm's cache under `~/.npm/_npx/`.
+3. If you installed it globally: `npm uninstall -g brandcheck`. A clone is removed by deleting its folder.
+4. The `npx` copy lives in npm's cache, under `~/.npm/_npx/`, and the downloaded archives under `~/.npm/_cacache/`. Both are shared with your other npm packages. `npm cache clean --force` empties the archive cache; deleting `~/.npm/_npx/` removes every `npx` copy, and `npx` downloads them again when needed.
 
 Nothing else is left on the machine: no scheduled job, no config file, no log.
 
@@ -193,9 +194,10 @@ Nothing else is left on the machine: no scheduled job, no config file, no log.
 
 **Installation**
 
-- **Version 1.0.2 from npm does not start.** `dist/update-notice.js` is not in the published package, so the server exits with `ERR_MODULE_NOT_FOUND`. Version 1.0.1 and a clone built locally work.
+- **Version 1.0.2 did not start when installed from npm** (a compiled file was missing from the package). Fixed in 1.0.3: see the [CHANGELOG](CHANGELOG.md).
 - No `LICENSE` file in the repository, no automated test, and the package was run on macOS only.
-- `npm audit` reports known vulnerabilities in the dependency tree pinned by `package-lock.json` (12 packages on 2026-12-01, among them `zod`, `hono`, `qs` and `cross-spawn`). They come with the MCP SDK; most belong to its HTTP server, which BrandCheck does not start.
+- **Dependencies.** Up to version 1.0.2, `npm audit` reported known vulnerabilities in 12 packages of the pinned dependency tree, brought by the MCP SDK. With the dependencies pinned for 1.0.3, `npm audit` reported none on 2026-12-01. An `npx` install resolves dependencies afresh, so this can change with later advisories.
+- **Node.js 18 is no longer accepted.** A dependency of the MCP SDK (`@hono/node-server`) requires Node.js 20.
 
 **"Available" that is wrong**
 
