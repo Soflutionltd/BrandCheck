@@ -44,7 +44,7 @@ server.tool(
   "Indique si le nom est enregistré sur .com, .fr, .io, .co, .app, .ai, .dev, .org, .net, .eu (ou les extensions demandées). Le registre est interrogé par RDAP quand il en publie un ; sinon (.io, .co, .eu) le résultat vient de la délégation DNS et reste un indice. « Dispo » veut dire absent du registre : un nom peut rester réservé ou vendu à un prix premium.",
   {
     name: z.string().describe("Le nom à vérifier"),
-    tlds: z.array(z.string()).optional().describe("TLDs spécifiques à vérifier (ex: ['com', 'fr', 'io']). Par défaut: com, fr, io, co, app, ai, dev, org, net, eu"),
+    tlds: z.array(z.string()).max(20).optional().describe("TLDs spécifiques à vérifier (ex: ['com', 'fr', 'io']). Par défaut: com, fr, io, co, app, ai, dev, org, net, eu. 20 au plus."),
   },
   async ({ name, tlds }) => {
     const cleanName = name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9-]/g, "");

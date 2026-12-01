@@ -284,6 +284,7 @@ export async function checkAppStore(name: string, network: Network = realNetwork
     const titles = (payload.results ?? []).map((app) => app.trackName ?? "").filter((title) => title.length > 0);
     const match = titles.find((title) => titleUsesName(title, name));
     if (match) return taken("App Store", "app", pageUrl, `"${match}"`);
+    if (titles.length === 0) return unknown("App Store", "app", pageUrl, "aucun résultat dans la boutique française");
     return unknown("App Store", "app", pageUrl, `aucune app de ce nom parmi les ${titles.length} premiers résultats de la boutique française`);
   } catch (error) {
     return unknown("App Store", "app", pageUrl, errorLabel(error));
@@ -420,7 +421,8 @@ export function formatResults(name: string, results: CheckResult[]): string {
   const lines: string[] = [];
   lines.push(`# 🔍 Brand Check: "${name}"\n`);
   const checkedName = normalizeName(name);
-  if (checkedName !== name) {
+  const usesCheckedName = results.some((result) => ["domain", "social", "tech"].includes(result.category));
+  if (usesCheckedName && checkedName !== name) {
     lines.push(
       `Nom contrôlé sur les domaines, les réseaux, npm et GitHub : \`${checkedName}\` (minuscules, sans accent, espace ni tiret). ` +
         `Les boutiques d'applications et les liens de marques utilisent le nom tel qu'il a été saisi.\n`,
