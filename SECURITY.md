@@ -8,7 +8,7 @@ Say what you found, how to reproduce it, and which version and system you used. 
 
 ## Supported versions
 
-Only the latest release on npm is supported. From version 1.0.2 on, BrandCheck updates itself from npm unless it is started with `NO_UPDATE_NOTIFIER=1` or `SOFLUTION_AUTO_UPDATE=0`. Version 1.0.2 as published on npm does not start (see the README, "Known limits").
+Only the latest release on npm is supported. From version 1.0.2 on, BrandCheck updates itself from npm unless it is started with `NO_UPDATE_NOTIFIER` set to a non-empty value or with `SOFLUTION_AUTO_UPDATE=0`. Version 1.0.2 as published on npm did not start; 1.0.3 fixes it.
 
 ## What BrandCheck does on your computer
 
@@ -28,12 +28,12 @@ There is no telemetry and no analytics. The only request that is not about a nam
 
 ## What it protects, and what it does not
 
-- **The automatic update trusts npm.** The supervisor installs the latest `brandcheck` from the npm registry with `npm install`, which checks package integrity and runs the install scripts of the dependencies, if any. It does not verify a signature of its own. Version 1.0.2 carries an npm provenance attestation, which `npm audit signatures` verifies. Releases are published from GitHub Actions with an npm token stored as a repository secret: whoever holds that token or the publisher's npm account can publish a version that the installed copies will download and run.
+- **The automatic update trusts npm.** The supervisor installs the latest `brandcheck` from the npm registry with `npm install`, which checks package integrity and runs the install scripts of the dependencies, if any. It does not verify a signature of its own. The release workflow (`.github/workflows/release.yml`) builds on GitHub Actions and runs `npm publish --provenance` with an npm token held in a GitHub Actions secret named `NPM_TOKEN`; it does not use npm Trusted Publishing, and it skips the publication when that secret is missing. A provenance attestation, when a version has one (1.0.2 does), is verified by `npm audit signatures`. Whoever holds that token or the publisher's npm account can publish a version that the installed copies will download and run.
 - **A name is not validated before use.** It is reduced to the characters `a` to `z` and `0` to `9` for most lookups, and URL-encoded for the search queries. The `tlds` argument of `brandcheck_domains` is passed to the DNS resolver as written.
 - **Answers from the websites end up in the report.** App names, bundle identifiers and npm package descriptions are copied into the text returned to the model. That text is written by third parties; an MCP client should treat it as data.
 - **The web install page (`docs/install.html`, on GitHub Pages) takes a server name and a config from its address** and, on load, posts them to `http://localhost:24680/api/install`, the local address of McpHub. Whether that request is accepted is decided by the program listening there, not by this repository.
 - **The results are not a guarantee.** "Available" and "taken" are guesses from DNS answers and HTTP status codes, and several are wrong in a systematic way. The README says which under "Known limits". The report is not legal advice and is not a trademark search.
-- **Known vulnerabilities in dependencies.** On 2026-12-01, `npm audit` reported advisories in 12 packages of the dependency tree pinned by `package-lock.json`, all brought by the MCP SDK.
+- **Known vulnerabilities in dependencies.** Up to version 1.0.2, `npm audit` reported advisories in 12 packages of the pinned dependency tree, all brought by the MCP SDK. With the dependencies pinned for 1.0.3 it reported none on 2026-12-01.
 
 ## State of review
 
