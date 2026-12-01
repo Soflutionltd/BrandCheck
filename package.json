@@ -39,7 +39,7 @@
   },
   "author": "Soflution",
   "engines": {
-    "node": ">=18.17"
+    "node": ">=20"
   },
   "files": [
     "dist",
