@@ -350,9 +350,9 @@ const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
 server.tool(
   "brandcheck",
-  "Vérifie la disponibilité d'un nom de marque partout : domaines (.com, .fr, .io, .ai, etc.), réseaux sociaux (X, Instagram, TikTok, LinkedIn, Facebook, YouTube, Threads, Pinterest, Reddit, Snapchat, Bluesky), App Store, Google Play, INPI (marques françaises), npm, GitHub. Lance tous les checks en parallèle et retourne un rapport complet.",
+  "Premier tri d'un nom de marque : indique, source par source, si le nom semble déjà utilisé. Domaines (.com, .fr, .io, .co, .app, .ai, .dev, .org, .net, .eu) par résolution DNS, réseaux sociaux (X, Instagram, TikTok, LinkedIn, Facebook, YouTube, Threads, Pinterest, Reddit, Snapchat, Bluesky) par code HTTP, App Store (boutique française), Google Play, INPI (marques françaises), npm, GitHub. Les contrôles partent en parallèle. Les statuts sont des indices, parfois faux dans les deux sens : ce n'est ni la preuve qu'un nom peut être enregistré, ni une recherche d'antériorité de marque, ni un avis juridique.",
   {
-    name: z.string().describe("Le nom de marque à vérifier (ex: 'roompilot', 'clickstay', 'depsonar')"),
+    name: z.string().describe("Le nom de marque à vérifier (ex: 'monapp', 'exemplia')"),
     domains: z.boolean().optional().describe("Vérifier les noms de domaine (défaut: true)"),
     social: z.boolean().optional().describe("Vérifier les réseaux sociaux (défaut: true)"),
     apps: z.boolean().optional().describe("Vérifier les app stores (défaut: true)"),
@@ -372,7 +372,7 @@ server.tool(
 
 server.tool(
   "brandcheck_domains",
-  "Vérifie uniquement la disponibilité des noms de domaine pour un nom donné. Check rapide sur .com, .fr, .io, .co, .app, .ai, .dev, .org, .net, .eu",
+  "Cherche par DNS une adresse IPv4 pour le nom sur .com, .fr, .io, .co, .app, .ai, .dev, .org, .net, .eu. Une adresse trouvée indique un domaine utilisé ; l'absence d'adresse ne prouve pas que le domaine peut être enregistré (aucun registre ni WHOIS n'est interrogé).",
   {
     name: z.string().describe("Le nom à vérifier"),
     tlds: z.array(z.string()).optional().describe("TLDs spécifiques à vérifier (ex: ['com', 'fr', 'io']). Par défaut: com, fr, io, co, app, ai, dev, org, net, eu"),
@@ -392,7 +392,7 @@ server.tool(
 
 server.tool(
   "brandcheck_social",
-  "Vérifie uniquement la disponibilité d'un pseudo sur les réseaux sociaux : X, Instagram, TikTok, LinkedIn, Facebook, YouTube, Threads, Pinterest, Reddit, Snapchat, Bluesky",
+  "Demande la page publique du pseudo sur X, Instagram, TikTok, LinkedIn, Facebook, YouTube, Threads, Pinterest, Reddit, Snapchat et Bluesky, et déduit du code HTTP s'il semble pris. Résultat indicatif : plusieurs de ces sites répondent de la même façon que le compte existe ou non.",
   {
     name: z.string().describe("Le pseudo à vérifier"),
   },
