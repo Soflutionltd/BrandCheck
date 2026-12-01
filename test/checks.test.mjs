@@ -11,6 +11,7 @@ import {
   checkSocials,
   formatDomainResults,
   formatResults,
+  normalizeName,
   resetRdapBootstrap,
   trademarkLinks,
 } from "../dist/checks.js";
@@ -196,15 +197,53 @@ test("TikTok : le pseudo d'un autre compte dans la page ne compte pas", async ()
   assert.equal(byPlatform(results, "TikTok").status, "unknown");
 });
 
+test("pseudo trop long pour un site : incertain sans appel, jamais dispo", async () => {
+  const longName = "a".repeat(31);
+  const network = fakeNetwork({ "https://www.linkedin.com/": { status: 404 } });
+  const results = await Promise.all(checkSocials(longName, network));
+  for (const platform of ["X (Twitter)", "YouTube", "Snapchat", "TikTok", "Pinterest", "Bluesky"]) {
+    const result = byPlatform(results, platform);
+    assert.equal(result.status, "unknown", platform);
+    assert.match(result.detail, /n'accepte pas plus de/, platform);
+  }
+  assert.deepEqual(network.calls.map((call) => new URL(call.url).host), ["www.linkedin.com"]);
+  assert.equal((await checkGitHub("a".repeat(40), fakeNetwork())).status, "unknown");
+});
+
+test("pseudo à la longueur maximale : le contrôle a lieu", async () => {
+  const results = await Promise.all(checkSocials("a".repeat(15), fakeNetwork(SOCIAL_FREE_ROUTES)));
+  assert.equal(byPlatform(results, "X (Twitter)").status, "available");
+  assert.equal(byPlatform(results, "Snapchat").status, "available");
+});
+
 // ─── Boutiques d'applications ─────────────────────────────────────────
 
-test("App Store : pris sur un nom exact, dispo sinon, incertain sur une erreur", async () => {
-  const exact = fakeNetwork({ "https://itunes.apple.com/": { status: 200, body: JSON.stringify({ resultCount: 1, results: [{ trackName: "MonApp", bundleId: "com.example.x" }] }) } });
-  assert.equal((await checkAppStore("monapp", exact)).status, "taken");
-  const none = fakeNetwork({ "https://itunes.apple.com/": { status: 200, body: JSON.stringify({ resultCount: 2, results: [{ trackName: "Autre", bundleId: "com.example.y" }] }) } });
-  assert.equal((await checkAppStore("monapp", none)).status, "available");
-  const broken = fakeNetwork({ "https://itunes.apple.com/": { status: 503, body: "" } });
-  assert.equal((await checkAppStore("monapp", broken)).status, "unknown");
+function appStore(titles, status = 200) {
+  const body = JSON.stringify({ resultCount: titles.length, results: titles.map((trackName) => ({ trackName, bundleId: "com.example.monapp" })) });
+  return fakeNetwork({ "https://itunes.apple.com/": { status, body } });
+}
+
+test("App Store : pris sur un titre qui est le nom ou commence par lui", async () => {
+  assert.equal((await checkAppStore("monapp", appStore(["Autre", "MonApp"]))).status, "taken");
+  assert.equal((await checkAppStore("monapp", appStore(["MonApp 3"]))).status, "taken");
+  const withSuffix = await checkAppStore("monapp", appStore(["MonApp - Notes"]));
+  assert.equal(withSuffix.status, "taken");
+  assert.equal(withSuffix.detail, '"MonApp - Notes"');
+});
+
+test("App Store : un identifiant de bundle ou un mot plus long qui contient le nom ne vaut pas « pris »", async () => {
+  const bundleOnly = await checkAppStore("monapp", appStore(["Liste de courses"]));
+  assert.equal(bundleOnly.status, "unknown");
+  assert.equal((await checkAppStore("monapp", appStore(["MonApplication"]))).status, "unknown");
+});
+
+test("App Store : l'absence du nom dans les résultats ne vaut jamais « dispo »", async () => {
+  const none = await checkAppStore("monapp", appStore([]));
+  assert.equal(none.status, "unknown");
+  assert.equal(none.available, null);
+  assert.equal((await checkAppStore("monapp", appStore([], 503))).status, "unknown");
+  const invalidJson = fakeNetwork({ "https://itunes.apple.com/": { status: 200, body: "<html>" } });
+  assert.equal((await checkAppStore("monapp", invalidJson)).status, "unknown");
 });
 
 test("Google Play : le nom cherché renvoyé dans la page ne vaut pas « pris »", async () => {
@@ -214,7 +253,7 @@ test("Google Play : le nom cherché renvoyé dans la page ne vaut pas « pris »
   assert.equal(result.available, null);
 });
 
-test("Google Play : pris sur un titre exact, incertain sur des titres proches", async () => {
+test("Google Play : pris sur un titre qui est le nom ou commence par lui, incertain sinon", async () => {
   const exact = fakeNetwork({ "https://play.google.com/": { status: 200, body: '<span class="DdYX5">Autre &amp; Co</span><span class="DdYX5">MonApp</span>' } });
   const takenResult = await checkGooglePlay("monapp", exact);
   assert.equal(takenResult.status, "taken");
@@ -222,7 +261,9 @@ test("Google Play : pris sur un titre exact, incertain sur des titres proches", 
   const featured = fakeNetwork({ "https://play.google.com/": { status: 200, body: '<div class="vWM94c">monapp</div>' } });
   assert.equal((await checkGooglePlay("monapp", featured)).status, "taken");
   const near = fakeNetwork({ "https://play.google.com/": { status: 200, body: '<span class="DdYX5">MonApp Pro</span>' } });
-  const nearResult = await checkGooglePlay("monapp", near);
+  assert.equal((await checkGooglePlay("monapp", near)).status, "taken");
+  const other = fakeNetwork({ "https://play.google.com/": { status: 200, body: '<span class="DdYX5">MonApplication</span>' } });
+  const nearResult = await checkGooglePlay("monapp", other);
   assert.equal(nearResult.status, "unknown");
   assert.match(nearResult.detail, /1 premiers résultats/);
 });
@@ -261,6 +302,16 @@ test("npm et GitHub : 404 dispo, 200 pris, le reste incertain", async () => {
 
 test("brandCheck : un nom sans lettre ni chiffre est refusé", async () => {
   await assert.rejects(() => brandCheck("!!!", {}, fakeNetwork()), /au moins une lettre ou un chiffre/);
+});
+
+test("le nom contrôlé est sans accent ni séparateur, et le rapport le dit", async () => {
+  assert.equal(normalizeName("Café Été-2"), "cafeete2");
+  const network = fakeNetwork({ "https://registry.npmjs.org/cafeete2": { status: 404 }, "https://github.com/cafeete2": { status: 404 } });
+  const results = await brandCheck("Café Été-2", { domains: false, social: false, apps: false, trademark: false }, network);
+  assert.deepEqual(results.map((result) => result.status), ["available", "available"]);
+  const report = formatResults("Café Été-2", results);
+  assert.match(report, /Nom contrôlé sur les domaines, les réseaux, npm et GitHub : `cafeete2`/);
+  assert.doesNotMatch(formatResults("monapp", results), /Nom contrôlé/);
 });
 
 test("brandCheck : les options coupent les familles de contrôles", async () => {

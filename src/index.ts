@@ -47,7 +47,7 @@ server.tool(
     tlds: z.array(z.string()).optional().describe("TLDs spécifiques à vérifier (ex: ['com', 'fr', 'io']). Par défaut: com, fr, io, co, app, ai, dev, org, net, eu"),
   },
   async ({ name, tlds }) => {
-    const cleanName = name.toLowerCase().replace(/[^a-z0-9-]/g, "");
+    const cleanName = name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9-]/g, "");
     const extensions = (tlds ?? DEFAULT_TLDS).map((tld) => tld.toLowerCase().replace(/^\./, ""));
     const results = await Promise.all(extensions.map((tld) => checkDomain(cleanName, tld)));
     return { content: [{ type: "text" as const, text: formatDomainResults(name, cleanName, results) }] };

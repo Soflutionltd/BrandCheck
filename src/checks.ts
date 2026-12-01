@@ -158,6 +158,26 @@ export async function checkDomain(name: string, tld: string, network: Network = 
 
 // ─── Réseaux sociaux ──────────────────────────────────────────────────
 
+/**
+ * Longueur maximale d'un pseudo, par site. Au-delà, le site répond « introuvable » parce que
+ * l'adresse ne peut pas exister, pas parce que le pseudo est libre : aucun verdict n'est rendu.
+ */
+const HANDLE_MAX_LENGTH: Record<string, number> = {
+  "X (Twitter)": 15,
+  Snapchat: 15,
+  Bluesky: 18,
+  TikTok: 24,
+  YouTube: 30,
+  Pinterest: 30,
+  "GitHub (org)": 39,
+};
+
+function tooLongFor(platform: string, name: string): string | null {
+  const max = HANDLE_MAX_LENGTH[platform];
+  if (max === undefined || name.length <= max) return null;
+  return `${name.length} caractères : ce site n'accepte pas plus de ${max}`;
+}
+
 /** Sites dont le code HTTP de la page publique distingue un compte existant (200) d'un compte absent (404). */
 const SOCIAL_BY_STATUS: [string, string][] = [
   ["X (Twitter)", "https://x.com/{name}"],
@@ -199,6 +219,8 @@ export const SOCIAL_PLATFORMS: string[] = [
 
 async function checkSocialByStatus(network: Network, name: string, platform: string, template: string): Promise<CheckResult> {
   const url = template.replace("{name}", name);
+  const tooLong = tooLongFor(platform, name);
+  if (tooLong) return unknown(platform, "social", url, tooLong);
   try {
     const answer = await request(network, url, "HEAD");
     if (answer.status === 200) return taken(platform, "social", url);
@@ -211,6 +233,8 @@ async function checkSocialByStatus(network: Network, name: string, platform: str
 
 async function checkSocialByPage(network: Network, name: string, entry: (typeof SOCIAL_BY_PAGE)[number]): Promise<CheckResult> {
   const url = entry.template.replace("{name}", name);
+  const tooLong = tooLongFor(entry.platform, name);
+  if (tooLong) return unknown(entry.platform, "social", url, tooLong);
   try {
     const answer = await request(network, url, "GET");
     if (answer.status !== 200) return unknown(entry.platform, "social", url, `HTTP ${answer.status}`);
@@ -225,6 +249,8 @@ async function checkSocialByPage(network: Network, name: string, entry: (typeof 
 async function checkBluesky(network: Network, name: string): Promise<CheckResult> {
   const handle = `${name}.bsky.social`;
   const url = `https://bsky.app/profile/${handle}`;
+  const tooLong = tooLongFor("Bluesky", name);
+  if (tooLong) return unknown("Bluesky", "social", url, tooLong);
   try {
     const answer = await request(network, `https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${handle}`, "GET");
     if (answer.status === 200 && answer.body.includes('"did"')) return taken("Bluesky", "social", url);
@@ -250,20 +276,26 @@ export function checkSocials(name: string, network: Network = realNetwork): Prom
 
 export async function checkAppStore(name: string, network: Network = realNetwork): Promise<CheckResult> {
   const pageUrl = `https://apps.apple.com/search?term=${encodeURIComponent(name)}`;
-  const apiUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=software&limit=5&country=fr`;
+  const apiUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(name)}&entity=software&limit=25&country=fr`;
   try {
     const answer = await request(network, apiUrl, "GET");
     if (answer.status !== 200) return unknown("App Store", "app", pageUrl, `HTTP ${answer.status}`);
-    const payload = JSON.parse(answer.body) as { resultCount: number; results?: { trackName?: string; bundleId?: string }[] };
-    const lowerName = name.toLowerCase();
-    const exact = payload.results?.find(
-      (app) => app.trackName?.toLowerCase() === lowerName || app.bundleId?.toLowerCase().includes(lowerName),
-    );
-    if (exact) return taken("App Store", "app", pageUrl, `"${exact.trackName}" (${exact.bundleId})`);
-    return available("App Store", "app", pageUrl, `aucune app de ce nom exact dans la boutique française (${payload.resultCount} résultats proches)`);
+    const payload = JSON.parse(answer.body) as { results?: { trackName?: string }[] };
+    const titles = (payload.results ?? []).map((app) => app.trackName ?? "").filter((title) => title.length > 0);
+    const match = titles.find((title) => titleUsesName(title, name));
+    if (match) return taken("App Store", "app", pageUrl, `"${match}"`);
+    return unknown("App Store", "app", pageUrl, `aucune app de ce nom parmi les ${titles.length} premiers résultats de la boutique française`);
   } catch (error) {
     return unknown("App Store", "app", pageUrl, errorLabel(error));
   }
+}
+
+/** Vrai si le titre est le nom, ou commence par le nom suivi d'un séparateur (« MonApp 3 », « MonApp - Notes »). */
+function titleUsesName(title: string, name: string): boolean {
+  const lowerTitle = title.trim().toLowerCase();
+  const lowerName = name.trim().toLowerCase();
+  if (lowerTitle === lowerName) return true;
+  return lowerTitle.startsWith(lowerName) && /^[^\p{L}\p{N}]/u.test(lowerTitle.slice(lowerName.length));
 }
 
 function decodeHtmlEntities(text: string): string {
@@ -276,11 +308,10 @@ export async function checkGooglePlay(name: string, network: Network = realNetwo
     const answer = await request(network, url, "GET");
     if (answer.status !== 200) return unknown("Google Play", "app", url, `HTTP ${answer.status}`);
     const titles = [...answer.body.matchAll(/<(?:span class="DdYX5"|div class="vWM94c")>([^<]{1,120})</g)].map((match) => decodeHtmlEntities(match[1]).trim());
-    const lowerName = name.toLowerCase();
-    const exact = titles.find((title) => title.toLowerCase() === lowerName);
-    if (exact) return taken("Google Play", "app", url, `"${exact}"`);
+    const match = titles.find((title) => titleUsesName(title, name));
+    if (match) return taken("Google Play", "app", url, `"${match}"`);
     if (titles.length === 0) return unknown("Google Play", "app", url, "aucun titre lisible dans la page de résultats");
-    return unknown("Google Play", "app", url, `aucune app de ce nom exact parmi les ${titles.length} premiers résultats lus`);
+    return unknown("Google Play", "app", url, `aucune app de ce nom parmi les ${titles.length} premiers résultats lus`);
   } catch (error) {
     return unknown("Google Play", "app", url, errorLabel(error));
   }
@@ -314,6 +345,8 @@ export async function checkNpm(name: string, network: Network = realNetwork): Pr
 
 export async function checkGitHub(name: string, network: Network = realNetwork): Promise<CheckResult> {
   const url = `https://github.com/${name}`;
+  const tooLong = tooLongFor("GitHub (org)", name);
+  if (tooLong) return unknown("GitHub (org)", "tech", url, tooLong);
   try {
     const answer = await request(network, url, "HEAD");
     if (answer.status === 200) return taken("GitHub (org)", "tech", url);
@@ -334,8 +367,13 @@ export interface BrandCheckOptions {
   tech?: boolean;
 }
 
+/** Nom tel qu'il est contrôlé sur les domaines, les réseaux, npm et GitHub : minuscules, sans accent, a-z et 0-9 seulement. */
+export function normalizeName(name: string): string {
+  return name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 export async function brandCheck(name: string, options: BrandCheckOptions, network: Network = realNetwork): Promise<CheckResult[]> {
-  const cleanName = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const cleanName = normalizeName(name);
   if (cleanName.length === 0) throw new Error("Le nom doit contenir au moins une lettre ou un chiffre (a-z, 0-9).");
   const pending: Promise<CheckResult>[] = [];
 
@@ -381,6 +419,13 @@ function countByStatus(results: CheckResult[], status: CheckStatus): number {
 export function formatResults(name: string, results: CheckResult[]): string {
   const lines: string[] = [];
   lines.push(`# 🔍 Brand Check: "${name}"\n`);
+  const checkedName = normalizeName(name);
+  if (checkedName !== name) {
+    lines.push(
+      `Nom contrôlé sur les domaines, les réseaux, npm et GitHub : \`${checkedName}\` (minuscules, sans accent, espace ni tiret). ` +
+        `Les boutiques d'applications et les liens de marques utilisent le nom tel qu'il a été saisi.\n`,
+    );
+  }
   lines.push(
     `**Résumé:** ✅ ${countByStatus(results, "available")} dispo · ❌ ${countByStatus(results, "taken")} pris · ` +
       `❓ ${countByStatus(results, "unknown")} incertain · 🔗 ${countByStatus(results, "unverifiable")} non vérifiable\n`,
