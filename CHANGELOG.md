@@ -2,6 +2,10 @@
 
 What changed for users, newest first. Dates are those of the npm publication. This file was rebuilt from the git history, the git tags and the npm registry.
 
+## Unreleased
+
+- **The repository has a `LICENSE` file** (MIT, the licence already declared in `package.json`). It will be part of the npm package from the next version.
+
 ## 1.0.4 (2026-12-01)
 
 **The checks are rewritten. A line is "taken" or "available" only when the source gives a signal that tells the two apart; everything else is "uncertain" or "not verifiable".**
