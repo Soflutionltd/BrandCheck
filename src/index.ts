@@ -350,9 +350,9 @@ const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
 server.tool(
   "brandcheck",
-  "Premier tri d'un nom de marque : indique, source par source, si le nom semble déjà utilisé. Domaines (.com, .fr, .io, .co, .app, .ai, .dev, .org, .net, .eu) par résolution DNS, réseaux sociaux (X, Instagram, TikTok, LinkedIn, Facebook, YouTube, Threads, Pinterest, Reddit, Snapchat, Bluesky) par code HTTP, App Store (boutique française), Google Play, INPI (marques françaises), npm, GitHub. Les contrôles partent en parallèle. Les statuts sont des indices, parfois faux dans les deux sens : ce n'est ni la preuve qu'un nom peut être enregistré, ni une recherche d'antériorité de marque, ni un avis juridique.",
+  "Premier tri d'un nom de marque : indique, source par source, si le nom semble déjà utilisé. Domaines (.com, .fr, .io, .co, .app, .ai, .dev, .org, .net, .eu) par résolution DNS, réseaux sociaux (X, Instagram, TikTok, LinkedIn, Facebook, YouTube, Threads, Pinterest, Reddit, Snapchat, Bluesky) par code HTTP, App Store (boutique française), Google Play, INPI (marques françaises), npm, GitHub. Les contrôles partent en parallèle. La recherche INPI échoue actuellement pour tout nom (statut « incertain »). Les statuts sont des indices, parfois faux dans les deux sens : ce n'est ni la preuve qu'un nom peut être enregistré, ni une recherche d'antériorité de marque, ni un avis juridique.",
   {
-    name: z.string().describe("Le nom de marque à vérifier (ex: 'monapp', 'exemplia')"),
+    name: z.string().describe("Le nom de marque à vérifier (ex: 'monapp', 'example')"),
     domains: z.boolean().optional().describe("Vérifier les noms de domaine (défaut: true)"),
     social: z.boolean().optional().describe("Vérifier les réseaux sociaux (défaut: true)"),
     apps: z.boolean().optional().describe("Vérifier les app stores (défaut: true)"),
