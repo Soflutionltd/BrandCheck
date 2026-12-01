@@ -1,6 +1,6 @@
 {
   "name": "brandcheck",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "MCP server that gives an AI assistant a first look at whether a name is already in use on domain names, social networks, app stores, npm and GitHub. A pre-check, not a trademark search.",
   "type": "module",
   "main": "dist/index.js",

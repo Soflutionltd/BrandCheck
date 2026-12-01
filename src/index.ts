@@ -12,7 +12,7 @@ import { z } from "zod";
 import { resolve4 } from "dns/promises";
 
 const SERVER_NAME = "brandcheck";
-const SERVER_VERSION = "1.0.2";
+const SERVER_VERSION = "1.0.3";
 
 // ─── Types ────────────────────────────────────────────────────────────
 
