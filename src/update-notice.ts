@@ -42,7 +42,7 @@ export function startUpdateCheck(pkg: string, current: string, repoUrl: string):
       const body = (await res.json()) as { version?: unknown };
       const latest = typeof body.version === 'string' ? body.version : '';
       if (!isNewer(latest, current)) return;
-      notice = `[${pkg}] Update available: ${latest} (running ${current}). Tell the user. ${howToUpdate(repoUrl)}`;
+      notice = `[${pkg}] A newer version ${latest} is available (running ${current}). ${howToUpdate(repoUrl)}`;
       process.stderr.write(`${notice}\n`);
     } catch {
       // Offline or registry unreachable: stay quiet.
