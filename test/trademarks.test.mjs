@@ -7,7 +7,8 @@ import {
   checkTrademarks,
   euipoQuery,
   formatTrademarkRecords,
-  inpiQuery,
+  inpiContainsQuery,
+  inpiExactQuery,
   inpiState,
   nameVariants,
   resetEuipoToken,
@@ -85,9 +86,10 @@ test("variantes : le nom collé, tel que saisi, et chaque coupure en deux mots",
 });
 
 test("requêtes : INPI en syntaxe Solr, EUIPO en RSQL", () => {
-  assert.match(inpiQuery("lightframe"), /^\[Mark_Exp="lightframe"\] OU /);
-  assert.match(inpiQuery("lightframe"), /\[Mark_Exp="light frame"\]/);
-  assert.match(inpiQuery("lightframe"), /\[NGram_Mark=lightframe\]$/);
+  assert.match(inpiExactQuery("lightframe"), /^\[Mark_Exp="lightframe"\] OU /);
+  assert.match(inpiExactQuery("lightframe"), /\[Mark_Exp="light frame"\]/);
+  assert.doesNotMatch(inpiExactQuery("lightframe"), /NGram/);
+  assert.equal(inpiContainsQuery("Light Frame"), "[NGram_Mark=lightframe]");
   assert.match(euipoQuery("lightframe"), /^\(wordMarkSpecification\.verbalElement=="\*lightframe\*" or /);
   assert.match(euipoQuery("lightframe"), /verbalElement=="\*light frame\*"/);
 });
@@ -101,6 +103,9 @@ test("statuts INPI : libellés lus sans tenir compte des accents", () => {
   assert.equal(inpiState("Marque radiée"), "cancelled");
   assert.equal(inpiState("Demande déposée"), "pending");
   assert.equal(inpiState("XYZ"), "unknown");
+  assert.equal(inpiState("WITHDRAWN"), "withdrawn");
+  assert.equal(inpiState("Surrendered"), "cancelled");
+  assert.equal(inpiState("Marque déchue"), "cancelled");
 });
 
 // ─── INPI ─────────────────────────────────────────────────────────────
@@ -111,9 +116,12 @@ test("INPI : connexion XSRF puis cookies, nom exact séparé des noms qui le con
   const login = net.calls.find((call) => call.url.endsWith("/auth/login"));
   assert.equal(login.init.headers["X-XSRF-TOKEN"], "xsrf-1");
   assert.deepEqual(JSON.parse(login.init.body), { username: INPI_ENV.INPI_USERNAME, password: INPI_ENV.INPI_PASSWORD, rememberMe: true });
-  const search = net.calls.find((call) => call.url.endsWith("/marques/search"));
-  assert.match(search.init.headers.Cookie, /access_token=abc/);
-  assert.deepEqual(JSON.parse(search.init.body).collections, ["FR", "EU", "WO"]);
+  const searches = net.calls.filter((call) => call.url.endsWith("/marques/search"));
+  assert.equal(searches.length, 2, "nom exact puis noms qui le contiennent, à part");
+  assert.match(searches[0].init.headers.Cookie, /access_token=abc/);
+  assert.deepEqual(JSON.parse(searches[0].init.body).collections, ["FR", "EU", "WO"]);
+  assert.match(JSON.parse(searches[0].init.body).query, /^\[Mark_Exp=/);
+  assert.match(JSON.parse(searches[1].init.body).query, /^\[NGram_Mark=/);
 
   assert.equal(result.status, "taken");
   assert.match(result.detail, /WO1806035/);
@@ -145,6 +153,46 @@ test("INPI : session expirée, une seule nouvelle connexion", async () => {
   const { result } = await checkInpi("monapp", net, INPI_ENV);
   assert.equal(result.status, "available");
   assert.equal(net.calls.filter((call) => call.url.endsWith("/auth/login")).length, 2);
+});
+
+test("INPI : une réponse au format inattendu n'est jamais « dispo »", async () => {
+  for (const body of [{ foo: [1] }, { results: [{ fields: [{ name: "Autre", value: "x" }] }] }]) {
+    resetInpiSession();
+    const { result } = await checkInpi("monapp", network(inpiHandler({ search: () => json(200, body) })), INPI_ENV);
+    assert.equal(result.status, "unknown", JSON.stringify(body));
+  }
+  resetInpiSession();
+  const html = await checkInpi("monapp", network(inpiHandler({ search: () => new Response("<html>maintenance</html>", { status: 200 }) })), INPI_ENV);
+  assert.equal(html.result.status, "unknown");
+  assert.match(html.result.detail, /pas du JSON/);
+  assert.doesNotMatch(html.result.detail, /maintenance/);
+});
+
+test("INPI : une marque identique au statut non reconnu donne « incertain »", async () => {
+  const net = network(inpiHandler({ search: () => json(200, { results: [inpiHit("FR9", "MONAPP", "Code 77", ["9"], "X")] }) }));
+  const { result } = await checkInpi("monapp", net, INPI_ENV);
+  assert.equal(result.status, "unknown");
+  assert.match(result.detail, /statut non reconnu : FR9/);
+});
+
+test("INPI : liste du nom exact tronquée, « incertain » ; marque identique en vigueur, « pris » quand même", async () => {
+  const many = { metadata: { count: 250 }, results: [inpiHit("FR1", "MONAPP", "Marque expirée", ["9"], "X")] };
+  const truncated = await checkInpi("monapp", network(inpiHandler({ search: () => json(200, many) })), INPI_ENV);
+  assert.equal(truncated.result.status, "unknown");
+  assert.match(truncated.result.detail, /liste incomplète/);
+  resetInpiSession();
+  const live = { metadata: { count: 250 }, results: [inpiHit("FR2", "MONAPP", "Marque enregistrée", ["9"], "X")] };
+  assert.equal((await checkInpi("monapp", network(inpiHandler({ search: () => json(200, live) })), INPI_ENV)).result.status, "taken");
+});
+
+test("INPI : un cookie renvoyé par la recherche remplace l'ancien", async () => {
+  let searches = 0;
+  const net = network(
+    inpiHandler({ search: () => (++searches === 1 ? json(200, { results: [] }, [["set-cookie", "XSRF-TOKEN=xsrf-2; Path=/"]]) : json(200, { results: [] })) }),
+  );
+  await checkInpi("monapp", net, INPI_ENV);
+  const second = net.calls.filter((call) => call.url.endsWith("/marques/search"))[1];
+  assert.equal(second.init.headers["X-XSRF-TOKEN"], "xsrf-2");
 });
 
 test("INPI : identifiants refusés, message clair sans le mot de passe", async () => {
@@ -206,6 +254,24 @@ test("EUIPO : jeton client_credentials, recherche RSQL, statuts et titulaires", 
   ]);
   assert.deepEqual(records[2].classes, [9, 42]);
   assert.equal(records[0].office, "WO");
+});
+
+test("EUIPO : jeton refusé par la recherche, un seul nouveau jeton", async () => {
+  let searches = 0;
+  const net = network(euipoHandler(() => (++searches === 1 ? json(401, {}) : json(200, { trademarks: [], totalElements: 0 }))));
+  const { result } = await checkEuipo("monapp", net, EUIPO_ENV);
+  assert.equal(result.status, "available");
+  assert.equal(net.calls.filter((call) => call.url.endsWith("/oidc/accessToken")).length, 2);
+});
+
+test("EUIPO : format inattendu ou liste tronquée donnent « incertain »", async () => {
+  assert.equal((await checkEuipo("monapp", network(euipoHandler(() => json(200, { foo: [] }))), EUIPO_ENV)).result.status, "unknown");
+  resetEuipoToken();
+  const truncated = await checkEuipo("monapp", network(euipoHandler(() => json(200, { trademarks: [], totalElements: 500 }))), EUIPO_ENV);
+  assert.equal(truncated.result.status, "unknown");
+  resetEuipoToken();
+  const figurative = { trademarks: [{ applicationNumber: "1", markFeature: "FIGURATIVE", status: "REGISTERED" }], totalElements: 1 };
+  assert.equal((await checkEuipo("monapp", network(euipoHandler(() => json(200, figurative))), EUIPO_ENV)).result.status, "available");
 });
 
 test("EUIPO : bac à sable sur ses propres adresses, signalé dans le rapport", async () => {

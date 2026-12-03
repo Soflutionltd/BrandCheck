@@ -61,13 +61,30 @@ function errorLabel(error: unknown): string {
   return String(error);
 }
 
-async function send(network: Network, url: string, init: RequestInit): Promise<Response> {
+interface Answer {
+  status: number;
+  text: string;
+  setCookies: string[];
+}
+
+/** One request, body included, within REQUEST_TIMEOUT_MS. */
+async function send(network: Network, url: string, init: RequestInit): Promise<Answer> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    return await network.fetch(url, { ...init, signal: controller.signal });
+    const response = await network.fetch(url, { ...init, signal: controller.signal });
+    const text = await response.text();
+    return { status: response.status, text, setCookies: response.headers.getSetCookie() };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function parseJson(source: string, answer: Answer): unknown {
+  try {
+    return JSON.parse(answer.text);
+  } catch {
+    throw new Error(`${source} : réponse illisible (HTTP ${answer.status}, pas du JSON)`);
   }
 }
 
@@ -75,17 +92,43 @@ function missingVariables(env: Env, names: string[]): string[] {
   return names.filter((variable) => !env[variable] || env[variable]!.trim().length === 0);
 }
 
-function verdict(register: string, url: string, records: TrademarkRecord[]): CheckResult {
-  const blocking = records.filter((record) => record.exact && (record.state === "live" || record.state === "pending"));
+/** What a register answered, before the verdict. */
+export interface ParsedHits {
+  records: TrademarkRecord[];
+  /** Entries in the answer that could not be read (no name, no number). */
+  unreadable: number;
+  /** True when the register says it holds more matches than it returned. */
+  truncated: boolean;
+}
+
+/**
+ * "Taken" only on an exact mark in force or pending. "Available" only when the answer was read
+ * completely and every exact mark has a known, dead status. Anything else is "uncertain".
+ */
+function verdict(register: string, url: string, parsed: ParsedHits): CheckResult {
+  const { records } = parsed;
+  const result = (status: "taken" | "available" | "unknown", detail: string): CheckResult => ({
+    platform: register,
+    category: "trademark",
+    url,
+    available: status === "unknown" ? null : status === "available",
+    status,
+    detail,
+  });
   const containing = records.filter((record) => !record.exact).length;
   const others = containing > 0 ? `, ${containing} marque(s) contenant le nom` : "";
+  const blocking = records.filter((record) => record.exact && (record.state === "live" || record.state === "pending"));
   if (blocking.length > 0) {
     const numbers = blocking.slice(0, 3).map((record) => record.number).join(", ");
-    return { platform: register, category: "trademark", url, available: false, status: "taken", detail: `marque identique en vigueur ou en cours : ${numbers}${others}` };
+    return result("taken", `marque identique en vigueur ou en cours : ${numbers}${others}`);
   }
+  if (parsed.unreadable > 0) return result("unknown", `${parsed.unreadable} résultat(s) au format inattendu : vérifier à la main`);
+  const unclear = records.filter((record) => record.exact && record.state === "unknown");
+  if (unclear.length > 0) return result("unknown", `marque identique au statut non reconnu : ${unclear.slice(0, 3).map((record) => `${record.number} (${record.statusLabel})`).join(", ")}`);
+  if (parsed.truncated) return result("unknown", `plus de ${MAX_RESULTS} marques trouvées : liste incomplète, vérifier à la main`);
   const deadExact = records.filter((record) => record.exact).length;
   const dead = deadExact > 0 ? `${deadExact} marque(s) identique(s) éteinte(s)` : "aucune marque identique";
-  return { platform: register, category: "trademark", url, available: true, status: "available", detail: `${dead}${others}` };
+  return result("available", `${dead}${others}`);
 }
 
 function unconfigured(register: string, url: string, variables: string[]): CheckResult {
@@ -114,22 +157,27 @@ const INPI_GATEWAY = "https://api-gateway.inpi.fr";
 export const INPI_VARIABLES = ["INPI_USERNAME", "INPI_PASSWORD"];
 
 interface InpiSession {
-  xsrf: string;
   cookies: Map<string, string>;
 }
 
-let inpiSession: Promise<InpiSession> | null = null;
+let inpiSession: { key: string; session: Promise<InpiSession> } | null = null;
 
 /** Forget the INPI session (tests, expired cookies). */
 export function resetInpiSession(): void {
   inpiSession = null;
 }
 
-function readSetCookies(response: Response, into: Map<string, string>): void {
-  for (const line of response.headers.getSetCookie()) {
-    const pair = line.split(";")[0];
+/** Applies Set-Cookie lines; a cookie with Max-Age=0 or an empty value is removed. */
+function readSetCookies(lines: string[], into: Map<string, string>): void {
+  for (const line of lines) {
+    const [pair, ...attributes] = line.split(";");
     const equals = pair.indexOf("=");
-    if (equals > 0) into.set(pair.slice(0, equals).trim(), pair.slice(equals + 1).trim());
+    if (equals <= 0) continue;
+    const key = pair.slice(0, equals).trim();
+    const value = pair.slice(equals + 1).trim();
+    const expired = attributes.some((attribute) => /^\s*max-age\s*=\s*0\s*$/i.test(attribute));
+    if (expired || value.length === 0) into.delete(key);
+    else into.set(key, value);
   }
 }
 
@@ -140,8 +188,7 @@ function cookieHeader(cookies: Map<string, string>): string {
 async function openInpiSession(network: Network, env: Env): Promise<InpiSession> {
   const cookies = new Map<string, string>();
   const first = await send(network, `${INPI_GATEWAY}/services/uaa/api/authenticate`, { method: "GET" });
-  readSetCookies(first, cookies);
-  await first.text();
+  readSetCookies(first.setCookies, cookies);
   const xsrf = cookies.get("XSRF-TOKEN");
   if (!xsrf) throw new Error(`connexion INPI : pas de jeton XSRF (HTTP ${first.status})`);
 
@@ -155,28 +202,33 @@ async function openInpiSession(network: Network, env: Env): Promise<InpiSession>
     },
     body: JSON.stringify({ username: env.INPI_USERNAME, password: env.INPI_PASSWORD, rememberMe: true }),
   });
-  readSetCookies(login, cookies);
-  await login.text();
+  readSetCookies(login.setCookies, cookies);
   if (login.status === 401 || login.status === 403) throw new Error("connexion INPI refusée : vérifier INPI_USERNAME et INPI_PASSWORD");
   if (login.status !== 200) throw new Error(`connexion INPI : HTTP ${login.status}`);
   if (!cookies.has("access_token")) throw new Error("connexion INPI : pas de jeton d'accès dans la réponse");
-  return { xsrf: cookies.get("XSRF-TOKEN") ?? xsrf, cookies };
+  return { cookies };
 }
 
 function inpiSessionFor(network: Network, env: Env): Promise<InpiSession> {
-  if (!inpiSession) {
-    inpiSession = openInpiSession(network, env).catch((error) => {
-      inpiSession = null;
+  const key = `${env.INPI_USERNAME}\u0000${env.INPI_PASSWORD}`;
+  if (!inpiSession || inpiSession.key !== key) {
+    const session = openInpiSession(network, env).catch((error) => {
+      if (inpiSession?.session === session) inpiSession = null;
       throw error;
     });
+    inpiSession = { key, session };
   }
-  return inpiSession;
+  return inpiSession.session;
 }
 
-/** INPI search query: the exact name in each spelling, and the names that contain it. */
-export function inpiQuery(name: string): string {
-  const exact = nameVariants(name).map((variant) => `[Mark_Exp="${variant}"]`);
-  return [...exact, `[NGram_Mark=${compactName(name)}]`].join(" OU ");
+/** INPI query for the exact name, in each spelling. */
+export function inpiExactQuery(name: string): string {
+  return nameVariants(name).map((variant) => `[Mark_Exp="${variant}"]`).join(" OU ");
+}
+
+/** INPI query for the marks that contain the name. */
+export function inpiContainsQuery(name: string): string {
+  return `[NGram_Mark=${compactName(name)}]`;
 }
 
 type InpiHit = Record<string, unknown>;
@@ -201,12 +253,12 @@ function inpiFields(hit: InpiHit): Map<string, string[]> {
 /** INPI status codes and labels, read loosely: the register publishes labels in French. */
 export function inpiState(status: string): TrademarkState {
   const text = status.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  if (/(expir|non renouvel|caduc)/.test(text)) return "expired";
+  if (/(expir|non renouvel|caduc|lapsed)/.test(text)) return "expired";
   if (/(rejet|refus|irrecevab)/.test(text)) return "refused";
-  if (/(retir|abandon|desist)/.test(text)) return "withdrawn";
-  if (/(annul|radi|decheance|nullite|renonc)/.test(text)) return "cancelled";
-  if (/(enregistr|renouvel|vigueur|registered|publiee? enregistr)/.test(text)) return "live";
-  if (/(depos|publi|examen|opposition|en cours|filed|pending)/.test(text)) return "pending";
+  if (/(retir|abandon|desist|withdrawn)/.test(text)) return "withdrawn";
+  if (/(annul|radi|dechu|decheance|nullite|renonc|cancel|surrender|invalid|revoked)/.test(text)) return "cancelled";
+  if (/(enregistr|renouvel|vigueur|registered|renewed)/.test(text)) return "live";
+  if (/(depos|publi|examen|opposition|en cours|filed|pending|application)/.test(text)) return "pending";
   return "unknown";
 }
 
@@ -237,17 +289,32 @@ function inpiOffice(number: string, collection: string | undefined): string {
   return collection?.toUpperCase() === "EU" ? "EM" : (collection?.toUpperCase() ?? "FR");
 }
 
-export function parseInpiHits(name: string, payload: unknown): TrademarkRecord[] {
-  const body = payload as { results?: InpiHit[]; hits?: InpiHit[]; content?: InpiHit[] };
-  const hits = body.results ?? body.hits ?? body.content ?? [];
+function firstNumber(...values: unknown[]): number | null {
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+    if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
+  }
+  return null;
+}
+
+export function parseInpiHits(name: string, payload: unknown): ParsedHits {
+  const body = (payload ?? {}) as { results?: unknown; hits?: unknown; content?: unknown; metadata?: { count?: unknown; total?: unknown }; total?: unknown; count?: unknown };
+  const list = body.results ?? body.hits ?? body.content;
+  if (!Array.isArray(list)) throw new Error("recherche INPI : réponse sans liste de résultats, format inattendu");
+  const hits = list as InpiHit[];
+  const total = firstNumber(body.metadata?.count, body.metadata?.total, body.total, body.count);
   const target = compactName(name);
   const records: TrademarkRecord[] = [];
+  let unreadable = 0;
   for (const hit of hits) {
     const fields = inpiFields(hit);
     const first = (key: string) => fields.get(key)?.[0];
     const markName = first("Mark") ?? first("MARK") ?? first("Mark_Exp") ?? "";
-    const rawNumber = first("ApplicationNumber") ?? first("documentId") ?? (typeof hit.documentId === "string" ? hit.documentId : "") ?? "";
-    if (!markName || !rawNumber) continue;
+    const rawNumber = first("ApplicationNumber") ?? first("documentId") ?? "";
+    if (!markName || !rawNumber) {
+      unreadable += 1;
+      continue;
+    }
     const office = inpiOffice(rawNumber, first("Collection") ?? first("collection") ?? first("ukey")?.slice(0, 2));
     const number = /^[A-Z]{2}/i.test(rawNumber) ? rawNumber.toUpperCase() : `${office === "EM" ? "EU" : office}${rawNumber}`;
     const status = first("MarkCurrentStatusCode") ?? first("MarkCurrentStatus") ?? first("Status") ?? "";
@@ -267,7 +334,7 @@ export function parseInpiHits(name: string, payload: unknown): TrademarkRecord[]
       exact: compact === target,
     });
   }
-  return records;
+  return { records, unreadable, truncated: hits.length >= MAX_RESULTS || (total !== null && total > hits.length) };
 }
 
 export async function checkInpi(name: string, network: Network, env: Env = process.env): Promise<TrademarkCheck> {
@@ -276,35 +343,46 @@ export async function checkInpi(name: string, network: Network, env: Env = proce
   const missing = missingVariables(env, INPI_VARIABLES);
   if (missing.length > 0) return { result: unconfigured(register, url, missing), records: [] };
 
-  const search = async (session: InpiSession) =>
-    send(network, `${INPI_GATEWAY}/services/apidiffusion/api/marques/search`, {
+  const search = async (session: InpiSession, query: string): Promise<Answer> => {
+    const answer = await send(network, `${INPI_GATEWAY}/services/apidiffusion/api/marques/search`, {
       method: "POST",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
-        "X-XSRF-TOKEN": session.xsrf,
+        "X-XSRF-TOKEN": session.cookies.get("XSRF-TOKEN") ?? "",
         Cookie: cookieHeader(session.cookies),
       },
       body: JSON.stringify({
         collections: ["FR", "EU", "WO"],
-        query: inpiQuery(name),
+        query,
         fields: ["ApplicationNumber", "Mark", "ClassNumber", "MarkCurrentStatusCode", "DEPOSANT", "ukey"],
         size: MAX_RESULTS,
         position: 0,
       }),
     });
+    readSetCookies(answer.setCookies, session.cookies); // the gateway may refresh its XSRF token
+    return answer;
+  };
+  const searchOnce = async (query: string): Promise<ParsedHits> => {
+    let answer = await search(await inpiSessionFor(network, env), query);
+    if (answer.status === 401 || answer.status === 403) {
+      resetInpiSession(); // expired cookies: log in again once
+      answer = await search(await inpiSessionFor(network, env), query);
+    }
+    if (answer.status !== 200) throw new Error(`recherche INPI : HTTP ${answer.status}`);
+    return parseInpiHits(name, parseJson("recherche INPI", answer));
+  };
 
   try {
-    let response = await search(await inpiSessionFor(network, env));
-    if (response.status === 401 || response.status === 403) {
-      await response.text();
-      resetInpiSession(); // expired cookies: log in again once
-      response = await search(await inpiSessionFor(network, env));
-    }
-    const text = await response.text();
-    if (response.status !== 200) return { result: failed(register, url, `recherche INPI : HTTP ${response.status}`), records: [] };
-    const records = sortRecords(parseInpiHits(name, JSON.parse(text)));
-    return { result: verdict(register, url, records), records };
+    // Exact name first, alone, so that a long list of marks containing the name cannot hide it.
+    const exact = await searchOnce(inpiExactQuery(name));
+    const containing = await searchOnce(inpiContainsQuery(name));
+    const byNumber = new Map<string, TrademarkRecord>();
+    for (const record of [...exact.records, ...containing.records]) if (!byNumber.has(record.number)) byNumber.set(record.number, record);
+    const records = sortRecords([...byNumber.values()]);
+    const result = verdict(register, url, { records, unreadable: exact.unreadable + containing.unreadable, truncated: exact.truncated });
+    if (containing.truncated && result.detail) result.detail += ` (liste des noms qui le contiennent limitée à ${MAX_RESULTS})`;
+    return { result, records };
   } catch (error) {
     return { result: failed(register, url, errorLabel(error)), records: [] };
   }
@@ -333,7 +411,7 @@ function euipoEnvironment(env: Env): "production" | "sandbox" {
 }
 
 async function euipoAccessToken(network: Network, env: Env, environment: "production" | "sandbox"): Promise<string> {
-  const key = `${environment}:${env.EUIPO_CLIENT_ID}`;
+  const key = `${environment}\u0000${env.EUIPO_CLIENT_ID}\u0000${env.EUIPO_CLIENT_SECRET}`;
   if (euipoToken && euipoToken.key === key && euipoToken.expiresAt > Date.now() + 60000) return euipoToken.value;
   const response = await send(network, EUIPO_HOSTS[environment].token, {
     method: "POST",
@@ -345,10 +423,9 @@ async function euipoAccessToken(network: Network, env: Env, environment: "produc
       scope: "uid",
     }).toString(),
   });
-  const text = await response.text();
   if (response.status === 400 || response.status === 401) throw new Error("jeton EUIPO refusé : vérifier EUIPO_CLIENT_ID, EUIPO_CLIENT_SECRET et EUIPO_ENV");
   if (response.status !== 200) throw new Error(`jeton EUIPO : HTTP ${response.status}`);
-  const payload = JSON.parse(text) as { access_token?: string; expires_in?: number };
+  const payload = parseJson("jeton EUIPO", response) as { access_token?: string; expires_in?: number };
   if (!payload.access_token) throw new Error("jeton EUIPO : réponse sans access_token");
   euipoToken = { value: payload.access_token, expiresAt: Date.now() + (payload.expires_in ?? 3600) * 1000, key };
   return payload.access_token;
@@ -390,13 +467,22 @@ interface EuipoItem {
   markFeature?: string;
 }
 
-export function parseEuipoItems(name: string, payload: unknown): TrademarkRecord[] {
-  const items = ((payload as { trademarks?: EuipoItem[] }).trademarks ?? []) as EuipoItem[];
+export function parseEuipoItems(name: string, payload: unknown): ParsedHits {
+  const body = (payload ?? {}) as { trademarks?: unknown; totalElements?: unknown };
+  if (!Array.isArray(body.trademarks)) throw new Error("recherche EUIPO : réponse sans liste « trademarks », format inattendu");
+  const items = body.trademarks as EuipoItem[];
+  const total = firstNumber(body.totalElements);
   const target = compactName(name);
   const records: TrademarkRecord[] = [];
+  let unreadable = 0;
   for (const item of items) {
     const markName = item.wordMarkSpecification?.verbalElement ?? "";
-    if (!markName || !item.applicationNumber) continue;
+    if (!markName || !item.applicationNumber) {
+      // Figurative marks without words have no verbal element: not a reading error.
+      if (item.applicationNumber && item.markFeature && item.markFeature !== "WORD") continue;
+      unreadable += 1;
+      continue;
+    }
     const compact = compactName(markName);
     if (!compact.includes(target)) continue;
     const state = EUIPO_STATES[item.status ?? ""] ?? "unknown";
@@ -414,7 +500,7 @@ export function parseEuipoItems(name: string, payload: unknown): TrademarkRecord
       exact: compact === target,
     });
   }
-  return records;
+  return { records, unreadable, truncated: items.length >= MAX_RESULTS || (total !== null && total > items.length) };
 }
 
 export async function checkEuipo(name: string, network: Network, env: Env = process.env): Promise<TrademarkCheck> {
@@ -424,18 +510,23 @@ export async function checkEuipo(name: string, network: Network, env: Env = proc
   if (missing.length > 0) return { result: unconfigured(register, url, missing), records: [] };
   try {
     const environment = euipoEnvironment(env);
-    const token = await euipoAccessToken(network, env, environment);
     const query = new URLSearchParams({ query: euipoQuery(name), page: "0", size: String(MAX_RESULTS) });
-    const response = await send(network, `${EUIPO_HOSTS[environment].api}/trademarks?${query}`, {
-      method: "GET",
-      headers: { Accept: "application/json", Authorization: `Bearer ${token}`, "X-IBM-Client-Id": env.EUIPO_CLIENT_ID ?? "" },
-    });
-    const text = await response.text();
-    if (response.status === 429) return { result: failed(register, url, "quota EUIPO atteint (HTTP 429)"), records: [] };
-    if (response.status !== 200) return { result: failed(register, url, `recherche EUIPO : HTTP ${response.status}`), records: [] };
-    const records = sortRecords(parseEuipoItems(name, JSON.parse(text)));
+    const search = async () =>
+      send(network, `${EUIPO_HOSTS[environment].api}/trademarks?${query}`, {
+        method: "GET",
+        headers: { Accept: "application/json", Authorization: `Bearer ${await euipoAccessToken(network, env, environment)}`, "X-IBM-Client-Id": env.EUIPO_CLIENT_ID ?? "" },
+      });
+    let answer = await search();
+    if (answer.status === 401) {
+      resetEuipoToken(); // revoked or expired token: ask for a new one once
+      answer = await search();
+    }
+    if (answer.status === 429) return { result: failed(register, url, "quota EUIPO atteint (HTTP 429)"), records: [] };
+    if (answer.status !== 200) return { result: failed(register, url, `recherche EUIPO : HTTP ${answer.status}`), records: [] };
+    const parsed = parseEuipoItems(name, parseJson("recherche EUIPO", answer));
+    const records = sortRecords(parsed.records);
     const label = environment === "sandbox" ? `${register} [bac à sable]` : register;
-    return { result: verdict(label, url, records), records };
+    return { result: verdict(label, url, { ...parsed, records }), records };
   } catch (error) {
     return { result: failed(register, url, errorLabel(error)), records: [] };
   }

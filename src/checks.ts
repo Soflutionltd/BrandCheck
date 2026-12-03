@@ -349,6 +349,63 @@ function cloudflareNote(domain: CloudflareDomain): string {
   return `Cloudflare${premium} : ${pricing.registration_cost} ${pricing.currency ?? ""}/an${renewal}`.replace(/ \/an/, "/an");
 }
 
+type CloudflareNotes = { notes: Map<string, string>; failure: string | null };
+
+function cloudflareConfigured(env: Record<string, string | undefined>): boolean {
+  return CLOUDFLARE_VARIABLES.every((variable) => (env[variable] ?? "").trim().length > 0);
+}
+
+/** Asks the Cloudflare Registrar API for each domain (20 per request). Never throws. */
+export async function fetchCloudflareNotes(
+  domains: string[],
+  network: Network = realNetwork,
+  env: Record<string, string | undefined> = process.env,
+): Promise<CloudflareNotes> {
+  const notes = new Map<string, string>();
+  let failure: string | null = null;
+  const accountId = encodeURIComponent((env.CLOUDFLARE_ACCOUNT_ID ?? "").trim());
+  for (let start = 0; start < domains.length; start += CLOUDFLARE_BATCH) {
+    const batch = domains.slice(start, start + CLOUDFLARE_BATCH);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const response = await network.fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/registrar/domain-check`, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { Authorization: `Bearer ${(env.CLOUDFLARE_API_TOKEN ?? "").trim()}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ domains: batch }),
+      });
+      const text = await response.text();
+      let payload: { success?: boolean; result?: { domains?: CloudflareDomain[] }; errors?: { message?: string }[] } = {};
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        failure = `prix Cloudflare indisponible : HTTP ${response.status}, réponse illisible`;
+        continue;
+      }
+      if (response.status !== 200 || !payload.success) {
+        failure = `prix Cloudflare indisponible : HTTP ${response.status}${payload.errors?.[0]?.message ? `, ${payload.errors[0].message}` : ""}`;
+        continue;
+      }
+      for (const domain of payload.result?.domains ?? []) notes.set(domain.name.toLowerCase(), cloudflareNote(domain));
+    } catch (error) {
+      failure = `prix Cloudflare indisponible : ${errorLabel(error)}`;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { notes, failure };
+}
+
+function applyCloudflareNotes(results: CheckResult[], { notes, failure }: CloudflareNotes): CheckResult[] {
+  return results.map((result) => {
+    if (result.category !== "domain") return result;
+    const note = notes.get(new URL(result.url).hostname) ?? failure;
+    if (!note) return result;
+    return { ...result, detail: result.detail ? `${result.detail} ; ${note}` : note };
+  });
+}
+
 /**
  * Adds the Cloudflare Registrar price to each domain line when CLOUDFLARE_API_TOKEN and
  * CLOUDFLARE_ACCOUNT_ID are set. The registry verdict stays the reference; Cloudflare only adds a note.
@@ -359,41 +416,8 @@ export async function addCloudflarePrices(
   env: Record<string, string | undefined> = process.env,
 ): Promise<CheckResult[]> {
   const domains = results.filter((result) => result.category === "domain");
-  if (domains.length === 0 || CLOUDFLARE_VARIABLES.some((variable) => !env[variable])) return results;
-  const names = domains.map((result) => new URL(result.url).hostname);
-  const notes = new Map<string, string>();
-  let failure: string | null = null;
-  for (let start = 0; start < names.length; start += CLOUDFLARE_BATCH) {
-    const batch = names.slice(start, start + CLOUDFLARE_BATCH);
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-      try {
-        const response = await network.fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID ?? "")}/registrar/domain-check`, {
-          method: "POST",
-          signal: controller.signal,
-          headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ domains: batch }),
-        });
-        const payload = (await response.json()) as { success?: boolean; result?: { domains?: CloudflareDomain[] }; errors?: { message?: string }[] };
-        if (response.status !== 200 || !payload.success) {
-          failure = `prix Cloudflare indisponible : HTTP ${response.status}${payload.errors?.[0]?.message ? `, ${payload.errors[0].message}` : ""}`;
-          continue;
-        }
-        for (const domain of payload.result?.domains ?? []) notes.set(domain.name.toLowerCase(), cloudflareNote(domain));
-      } finally {
-        clearTimeout(timer);
-      }
-    } catch (error) {
-      failure = `prix Cloudflare indisponible : ${errorLabel(error)}`;
-    }
-  }
-  return results.map((result) => {
-    if (result.category !== "domain") return result;
-    const note = notes.get(new URL(result.url).hostname) ?? failure;
-    if (!note) return result;
-    return { ...result, detail: result.detail ? `${result.detail} ; ${note}` : note };
-  });
+  if (domains.length === 0 || !cloudflareConfigured(env)) return results;
+  return applyCloudflareNotes(results, await fetchCloudflareNotes(domains.map((result) => new URL(result.url).hostname), network, env));
 }
 
 // ─── npm et GitHub ────────────────────────────────────────────────────
@@ -463,13 +487,19 @@ export async function brandCheckReport(name: string, options: BrandCheckOptions,
     pending.push(checkAppStore(name, network));
     pending.push(checkGooglePlay(name, network));
   }
-  const trademarks = options.trademark !== false ? checkTrademarks(name, network, options.env ?? process.env) : null;
+  const env = options.env ?? process.env;
+  const trademarks = options.trademark !== false ? checkTrademarks(name, network, env) : null;
+  // The price is asked at the same time as the registries, not after them.
+  const prices =
+    options.domains !== false && cloudflareConfigured(env) && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(cleanName)
+      ? fetchCloudflareNotes(DEFAULT_TLDS.map((tld) => `${cleanName}.${tld}`), network, env)
+      : null;
   if (options.tech !== false) {
     pending.push(checkNpm(cleanName, network));
     pending.push(checkGitHub(cleanName, network));
   }
-  const [checked, registers] = await Promise.all([Promise.all(pending), trademarks]);
-  const results = await addCloudflarePrices(checked, network, options.env ?? process.env);
+  const [checked, registers, notes] = await Promise.all([Promise.all(pending), trademarks, prices]);
+  const results = notes ? applyCloudflareNotes(checked, notes) : checked;
   if (registers) results.push(...registers.results);
   return { results, trademarks: registers?.records ?? [] };
 }
