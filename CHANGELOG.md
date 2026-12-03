@@ -7,7 +7,7 @@ What changed for users, newest first. Dates are those of the npm publication. Th
 - **Trademarks are searched in the official registers**, INPI and EUIPO, when their credentials are set (`INPI_USERNAME`, `INPI_PASSWORD`, `EUIPO_CLIENT_ID`, `EUIPO_CLIENT_SECRET`, optional `EUIPO_ENV`). INPI covers French marks, EU marks in force and international marks in force; EUIPO covers EU marks and international registrations designating the EU. For each mark the report gives its name, number, holder, status (in force, pending, expired, refused, withdrawn, cancelled) and Nice classes, with classes 9, 35 and 42 in bold. Marks with the exact name are listed apart from marks that contain it. The name is also searched split in two words (`light frame`, `light-frame`). Without credentials, the line says which variables to set and no request is sent. A register answer that is not in the expected format, an exact mark with a status that is not recognized, or a list cut at 100 marks gives "uncertain", never "available".
 - **Domain price from Cloudflare, as an option.** With `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, each domain line gets the price per year from the Cloudflare Registrar API, the premium tier, or the reason the name cannot be bought there. The registry verdict does not change.
 - **The server sends instructions at connection**: how to call the tools and read the statuses, and how to report the marks.
-- **`npm test` runs every test file**; it ran `test/checks.test.mjs` only. 51 tests.
+- **`npm test` runs every test file**; it ran `test/checks.test.mjs` only. 52 tests.
 - **The repository has a `LICENSE` file** (MIT, the licence already declared in `package.json`). It will be part of the npm package from the next version.
 
 ## 1.0.4 (2026-12-01)
