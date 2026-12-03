@@ -2,8 +2,8 @@
   <img src="static/banner.svg" alt="brandcheck" width="900"/>
 </p>
 <p align="center">
-  <strong>An MCP server that gives an AI assistant a first look at whether a name is already in use: domain names, social handles, app stores, npm and GitHub.</strong><br>
-  <sub>It runs on your computer with Node.js and queries public websites. It is a pre-check, not a trademark search and not legal advice.</sub>
+  <strong>An MCP server that gives an AI assistant a first look at whether a name is already in use: domain names, social handles, app stores, npm, GitHub and the INPI and EUIPO trademark registers.</strong><br>
+  <sub>It runs on your computer with Node.js and queries public websites and official registers. It is a pre-check, not a full trademark clearance and not legal advice.</sub>
 </p>
 <p align="center">
   <a href="https://www.npmjs.com/package/brandcheck"><img src="https://img.shields.io/npm/v/brandcheck?color=8b5cf6&label=npm" alt="npm version"/></a>
@@ -28,18 +28,18 @@ BrandCheck is a local [MCP](https://modelcontextprotocol.io) server. Connected t
 
 - **Yes, if you are brainstorming names with an AI assistant** and want it to drop the candidates that are obviously in use (a live `.com`, an existing npm package, a GitHub account) before you look closer by hand.
 - **Probably not, if you need to know whether a name can be registered.** For a domain, BrandCheck asks the registry whether the name is registered (RDAP), or falls back on a DNS hint when the registry publishes no RDAP server. It does not ask a registrar, so it does not know whether a name absent from the registry is reserved, sold at a premium price or refused. It does not log in to any social network. "Available" in its report never means "you can register this".
-- **Not for trademark clearance.** No trademark register is queried: not INPI, not EUIPO, not WIPO, not USPTO, not any national office. The report only gives two search links to open in a browser (INPI and TMview), marked "not verifiable". Similar names, phonetic matches, classes of goods and services, logos, company names and unregistered rights are not looked at. The report is not legal advice and is not a prior-rights search.
+- **A first trademark search, not a clearance.** With free credentials (see [Trademark registers and prices](#trademark-registers-and-prices)), BrandCheck searches the official registers of INPI (French marks, EU marks in force, international marks in force) and EUIPO (EU marks and international registrations designating the EU), on the written name: marks with the exact name, and marks that contain it. Without credentials, each register line says which variables to set. WIPO, USPTO and other national offices are not queried. Similar-sounding names, logos, company names and unregistered rights are not looked at. The report is not legal advice and is not a prior-rights search.
 - **The report is written in French**, and so are the tool descriptions. There is no language option.
 - **Requirements:** Node.js 20 or later, an internet connection, and an MCP client that starts local programs. claude.ai in a web browser and the mobile apps cannot reach a program on your computer. Against the real websites it was run on macOS with Node.js 25 only; Linux, Windows and Node.js 20 were not tested that way.
 
 ## Before you install
 
 - **License.** MIT: see [LICENSE](LICENSE).
-- **What gets installed.** One npm package, about 90 KB unpacked, with two direct dependencies (the MCP SDK and zod) and their own dependencies: 96 packages and about 27 MB on disk in all, measured on 2026-12-01 by installing the 1.0.4 package, built from this repository, in an empty folder. No native binary. No API key, no account.
+- **What gets installed.** One npm package, about 90 KB unpacked, with two direct dependencies (the MCP SDK and zod) and their own dependencies: 96 packages and about 27 MB on disk in all, measured on 2026-12-01 by installing the 1.0.4 package, built from this repository, in an empty folder. No native binary. No API key or account is needed for the domain, social, app store, npm and GitHub checks; the trademark registers and the Cloudflare price need credentials of your own, read from environment variables.
 - **What runs.** A Node.js process started by your MCP client, with your user's rights, for as long as the client keeps it open. It has no sandbox of its own.
 - **What an agent can do with it.** Send the names it is given to the websites listed under [Your data](#your-data), and read the answers. The tools take a name and a few switches. They do not read or write your files, run no command and change nothing on any website.
 - **It updates itself** from npm when started through its launcher, which is the default since version 1.0.2: it downloads and runs new versions without asking ([Automatic updates](#automatic-updates)). Turn that off with `NO_UPDATE_NOTIFIER=1` or `SOFLUTION_AUTO_UPDATE=0`.
-- **One maintainer, no outside review.** The repository has 27 automated tests (`npm test`), which the release workflow runs before publishing. They run the rules of each check against a simulated network and make no real call: they show that the code follows its own rules, not that the rules match what the real websites answer. Nobody outside the publisher has measured the checks against the real websites or reviewed the code. What is written here can be checked in `src/checks.ts` (about 470 lines), `src/index.ts` (about 80 lines) and `bin/supervise.cjs`, in the repository: the npm package ships the compiled `dist/` folder, not `src/`.
+- **One maintainer, no outside review.** The repository has 45 automated tests (`npm test`), which the release workflow runs before publishing. They run the rules of each check against a simulated network and make no real call: they show that the code follows its own rules, not that the rules match what the real websites answer. Nobody outside the publisher has measured the checks against the real websites or reviewed the code. What is written here can be checked in `src/checks.ts` (about 560 lines), `src/trademarks.ts` (about 490 lines), `src/index.ts` (about 80 lines) and `bin/supervise.cjs`, in the repository: the npm package ships the compiled `dist/` folder, not `src/`.
 
 ## Install
 
@@ -90,6 +90,35 @@ cd BrandCheck && npm install && npm run build
 
 Restart the client after editing its config.
 
+### Trademark registers and prices
+
+These lookups are optional. Each one reads its credentials from environment variables, set in the `env` block of the MCP client's config. When a variable is missing, the report line says which one and no request is sent to that register.
+
+| Lookup | Variables | How to get them |
+|--------|-----------|-----------------|
+| INPI trademarks (French marks since 1976, EU marks in force, international marks in force) | `INPI_USERNAME`, `INPI_PASSWORD` | Free. Create a DATA INPI account at [data.inpi.fr](https://data.inpi.fr/login), then in "Mon espace client", tab "Accès APIs PI", ask for "Marques". INPI emails an activation link that sets the password of the API account on `api-gateway.inpi.fr`: these are the two values. |
+| EUIPO trademarks (EU marks, live or not, and international registrations designating the EU) | `EUIPO_CLIENT_ID`, `EUIPO_CLIENT_SECRET`, optional `EUIPO_ENV` (`production`, the default, or `sandbox`) | Free. Sign in at [dev.euipo.europa.eu](https://dev.euipo.europa.eu) with an EUIPO account, create an application and subscribe it to "Trademark search". Sandbox access comes first (about one day); production access asks for identity documents (up to one week, per the portal's FAQ). The sandbox holds test data, not the real register. |
+| Domain price | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | A Cloudflare API token with Registrar permission. The Registrar API is a beta; it answers for at most 20 domains per request. |
+
+```json
+{
+  "mcpServers": {
+    "brandcheck": {
+      "command": "npx",
+      "args": ["-y", "brandcheck@latest"],
+      "env": {
+        "INPI_USERNAME": "you@example.com",
+        "INPI_PASSWORD": "…",
+        "EUIPO_CLIENT_ID": "…",
+        "EUIPO_CLIENT_SECRET": "…"
+      }
+    }
+  }
+}
+```
+
+Keep these values out of shared files: a password manager or your client's secret store is the right place.
+
 ### Web install page
 
 The **Install via Web** button opens a page hosted in this repository's GitHub Pages ([`docs/install.html`](docs/install.html)). It shows the same JSON entry and the Cursor button. On load, it also sends one request to `http://localhost:24680/api/install` on your own computer, the address of McpHub, another program of the same publisher. If nothing listens there, nothing happens.
@@ -115,11 +144,11 @@ Started directly with `node dist/index.js`, BrandCheck does not update itself. T
 
 | Tool | Arguments | What it runs |
 |------|-----------|--------------|
-| `brandcheck` | `name`, and five optional switches, all on by default: `domains`, `social`, `apps`, `trademark`, `tech` | All 21 lookups and the 6 search links, or the groups left on |
+| `brandcheck` | `name`, and five optional switches, all on by default: `domains`, `social`, `apps`, `trademark`, `tech` | All 21 lookups, the 2 trademark registers and the 4 social links, or the groups left on |
 | `brandcheck_domains` | `name`, optional `tlds` (list of extensions) | The domain lookups only. Default extensions: `com`, `fr`, `io`, `co`, `app`, `ai`, `dev`, `org`, `net`, `eu` |
 | `brandcheck_social` | `name` | The 7 social lookups and the 4 social links only |
 
-A full check returns 27 lines. 21 are lookups: 10 domain extensions, 7 social networks (X, LinkedIn, YouTube, Snapchat, TikTok, Pinterest, Bluesky), 2 app stores, npm and GitHub. 6 are search links for which no request is sent: 4 social networks (Instagram, Facebook, Threads, Reddit) and 2 trademark databases (INPI, TMview).
+A full check returns 27 lines. 21 are lookups: 10 domain extensions, 7 social networks (X, LinkedIn, YouTube, Snapchat, TikTok, Pinterest, Bluesky), 2 app stores, npm and GitHub. 2 are the trademark registers (INPI, EUIPO): a lookup when their credentials are set, a search link with the missing variables otherwise. 4 are search links for which no request is sent (Instagram, Facebook, Threads, Reddit). Under the register lines, the report lists the marks found: first those with the exact name, then those that contain it.
 
 Each line has one of four statuses, printed in French in the report:
 
@@ -153,7 +182,9 @@ The lookups run in parallel. Each HTTP request has a time limit of 10 seconds, w
 | Instagram, Facebook, Threads, Reddit | No request. These websites answer the same way whether the account exists or not without logging in, so the line is "not verifiable" and gives the link to open. | Not applicable. |
 | App Store | iTunes Search API, French store only, first 25 results. Only the titles are read. "Taken" if a title is the name, or starts with the name followed by a separator (a space, a colon, a hyphen, any character that is neither a letter nor a digit). Otherwise "uncertain". Never "available". | "Taken" for the well-known brand (title of its app), "uncertain" for the random string. |
 | Google Play | Downloads the search results page and reads the titles of the results. Same rule on titles as the App Store. Otherwise "uncertain", with the number of titles read. Never "available". | "Taken" for the well-known brand, "uncertain" for the random string. |
-| INPI, TMview (trademarks) | No request. Two search links, "not verifiable". | Not applicable. |
+| INPI (trademarks) | Without `INPI_USERNAME` and `INPI_PASSWORD`: no request, a search link, "not verifiable". With them: gets an XSRF token from `api-gateway.inpi.fr/services/uaa/api/authenticate`, logs in at `/auth/login` (cookies kept in memory, one new login when they expire), then `POST /services/apidiffusion/api/marques/search` on the FR, EU and WO collections, at most 100 marks. The query asks for the exact name in several spellings (`lightframe`, `light frame`, `light-frame`…) and for the marks that contain it (`NGram_Mark`). A mark is kept only if, without spaces, signs or accents, it contains the name; it is "exact" if it equals the name. "Taken" when an exact mark is live or pending, "available" otherwise, with the count of dead exact marks and of marks containing the name. | Written from INPI's API documentation (v1.0) and simulated answers; not yet run against the real register. |
+| EUIPO (trademarks) | Without `EUIPO_CLIENT_ID` and `EUIPO_CLIENT_SECRET`: no request, a TMview link, "not verifiable". With them: OAuth2 token (client credentials, scope `uid`), then `GET /trademark-search/trademarks` with an RSQL query on `wordMarkSpecification.verbalElement` (the name between wildcards, in each spelling), at most 100 marks. Same rules as INPI for "exact", "taken" and "available". Status, holder and Nice classes come from the API. A mark found by both registers is listed once. | Written from the EUIPO OpenAPI specification (Trademark search 1.1.0) and simulated answers; not yet run against the real register. |
+| Cloudflare price (domains) | Only with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`: `POST /accounts/{id}/registrar/domain-check` with the domains checked (20 per request), then the price per year, the premium tier or the reason a name cannot be bought is added to each domain line. The registry verdict is not changed. | Written from Cloudflare's Registrar API guide and simulated answers. |
 | npm | `GET https://registry.npmjs.org/name`. 200 means "taken", 404 means "available", anything else means "uncertain". | Correct for both inputs. |
 | GitHub | `HEAD https://github.com/name` (user or organization). 200 means "taken", 404 means "available", anything else means "uncertain". | Correct for both inputs. |
 
@@ -195,10 +226,13 @@ BrandCheck has no telemetry, no analytics, no account and no API key. It stores 
 | Social lookups | `x.com`, `www.linkedin.com`, `www.youtube.com`, `www.snapchat.com`, `www.tiktok.com`, `www.pinterest.com`, `public.api.bsky.app` | The name, in the address of the page or of the API call. Redirects are followed, so other hosts of the same companies can be reached. |
 | App store lookups | `itunes.apple.com`, `play.google.com` | The name, as a search query |
 | npm and GitHub lookups | `registry.npmjs.org`, `github.com` | The name, in the address |
+| INPI trademarks, only with credentials | `api-gateway.inpi.fr` | Your INPI login and password at log-in, then the name in the search query |
+| EUIPO trademarks, only with credentials | `euipo.europa.eu` (token) and `api.euipo.europa.eu`, or their `-sandbox` hosts | Your client id and secret for the token, then the name in the search query |
+| Domain price, only with a Cloudflare token | `api.cloudflare.com` | The domains checked (`name.tld`) and your account id |
 | Update check | `registry.npmjs.org` | A request for the latest `brandcheck` version. Not the names. |
 | Automatic update | The npm registry configured on your computer | An ordinary `npm install brandcheck@<version>` |
 
-- **Not contacted:** `www.instagram.com`, `www.facebook.com`, `www.threads.com`, `www.reddit.com`, `data.inpi.fr` and `www.tmdn.org` (TMview). The report only prints a link to them, with the name in it. The name reaches them if you, or your assistant, open the link.
+- **Not contacted:** `www.instagram.com`, `www.facebook.com`, `www.threads.com`, `www.reddit.com`, `data.inpi.fr` and `www.tmdn.org` (TMview, given as a link when EUIPO is not configured). The report only prints a link to them, with the name in it. The name reaches them if you, or your assistant, open the link.
 - **The requests do not say they come from BrandCheck.** Every request sent by a check carries the `User-Agent` of a desktop Chrome browser and `Accept-Language: en`: the social networks, the app stores, GitHub, and also the IANA list, the registries' RDAP servers, the Bluesky API and the npm registry. The update check sets no `User-Agent` of its own. Some of these websites forbid automated requests in their terms of use; on 2026-12-01 a default full check sent 18 HTTP requests per name (7 to registries, 7 to social networks, 2 to app stores, npm and GitHub), one more for the IANA list on the first check of a process, and DNS queries for 3 extensions.
 - **Timing.** A name you check before registering anything is visible to those websites, to the domain registries and to your DNS resolver before you own it.
 - **The report goes to your MCP client** and to the model behind it, like any tool result.
@@ -246,7 +280,7 @@ Nothing else is left on the machine: no scheduled job, no config file, no log.
 
 **Not checked at all**
 
-- **Trademarks.** No trademark database is queried. The report gives two search links (INPI, TMview) and nothing else.
+- **Trademarks.** Only INPI and EUIPO, only on the written name, and only with credentials. Similar-sounding names, translations, figurative marks without words, company names and marks of other offices (WIPO outside what INPI and EUIPO hold, USPTO, national offices) are not searched. INPI holds EU and international marks only while they are in force. A mark whose name contains the brand split in more than two words (`light fra me`) is missed by the exact-name query.
 - **Instagram, Facebook, Threads and Reddit.** No request is sent. The report gives the link to open.
 - Whether a domain can be bought, its price, premium or reserved names, extensions other than the ten listed (unless you pass `tlds`).
 - Whether a social handle can be created: reserved, banned or deactivated accounts, and each network's naming rules.
@@ -256,7 +290,7 @@ Nothing else is left on the machine: no scheduled job, no config file, no log.
 **Reliability**
 
 - The rules rely on status codes, registry answers and page content that these websites change without notice. The "Observed" column is one run, for two names, from one computer: it is not a measurement.
-- The 27 automated tests use a simulated network. They do not tell whether the real websites still answer the way the rules expect.
+- The 45 automated tests use a simulated network. They do not tell whether the real websites still answer the way the rules expect.
 - There is no retry, and no cache apart from the IANA list, which is kept in memory for the life of the process.
 
 ## Changelog and security
