@@ -5,6 +5,7 @@
  */
 
 import { resolveNs as dnsResolveNs } from "dns/promises";
+import { checkTrademarks, formatTrademarkRecords, type TrademarkRecord } from "./trademarks.js";
 
 export type CheckStatus = "available" | "taken" | "unknown" | "unverifiable";
 
@@ -318,16 +319,81 @@ export async function checkGooglePlay(name: string, network: Network = realNetwo
   }
 }
 
-// ─── Marques ──────────────────────────────────────────────────────────
+// ─── Prix Cloudflare (option) ────────────────────────────────────────
 
-/** Aucune base de marques n'est interrogée : les offices bloquent les requêtes automatiques. */
-export function trademarkLinks(name: string): CheckResult[] {
-  const query = encodeURIComponent(name);
-  const note = "recherche à faire dans le navigateur : aucune base de marques n'est interrogée";
-  return [
-    unverifiable("INPI (marques françaises)", "trademark", `https://data.inpi.fr/search?q=${query}&type=brands`, note),
-    unverifiable("TMview (UE et offices nationaux)", "trademark", `https://www.tmdn.org/tmview/#/tmview/results?page=1&pageSize=30&criteria=C&basicSearch=${query}`, note),
-  ];
+export const CLOUDFLARE_VARIABLES = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
+const CLOUDFLARE_BATCH = 20; // domain-check accepts 20 domains per request
+
+interface CloudflareDomain {
+  name: string;
+  registrable: boolean;
+  tier?: string;
+  pricing?: { currency?: string; registration_cost?: string; renewal_cost?: string };
+  reason?: string;
+}
+
+const CLOUDFLARE_REASONS: Record<string, string> = {
+  domain_unavailable: "Cloudflare : déjà enregistré",
+  domain_premium: "Cloudflare : nom premium, non achetable par l'API",
+  extension_not_supported_via_api: "Cloudflare : extension non vendue par l'API",
+  extension_not_supported: "Cloudflare : extension non vendue",
+  extension_disallows_registration: "Cloudflare : extension fermée à l'enregistrement",
+};
+
+function cloudflareNote(domain: CloudflareDomain): string {
+  if (!domain.registrable) return CLOUDFLARE_REASONS[domain.reason ?? ""] ?? `Cloudflare : non enregistrable (${domain.reason ?? "sans raison"})`;
+  const pricing = domain.pricing;
+  if (!pricing?.registration_cost) return "Cloudflare : enregistrable";
+  const premium = domain.tier === "premium" ? " premium" : "";
+  const renewal = pricing.renewal_cost && pricing.renewal_cost !== pricing.registration_cost ? `, renouvellement ${pricing.renewal_cost}` : "";
+  return `Cloudflare${premium} : ${pricing.registration_cost} ${pricing.currency ?? ""}/an${renewal}`.replace(/ \/an/, "/an");
+}
+
+/**
+ * Adds the Cloudflare Registrar price to each domain line when CLOUDFLARE_API_TOKEN and
+ * CLOUDFLARE_ACCOUNT_ID are set. The registry verdict stays the reference; Cloudflare only adds a note.
+ */
+export async function addCloudflarePrices(
+  results: CheckResult[],
+  network: Network = realNetwork,
+  env: Record<string, string | undefined> = process.env,
+): Promise<CheckResult[]> {
+  const domains = results.filter((result) => result.category === "domain");
+  if (domains.length === 0 || CLOUDFLARE_VARIABLES.some((variable) => !env[variable])) return results;
+  const names = domains.map((result) => new URL(result.url).hostname);
+  const notes = new Map<string, string>();
+  let failure: string | null = null;
+  for (let start = 0; start < names.length; start += CLOUDFLARE_BATCH) {
+    const batch = names.slice(start, start + CLOUDFLARE_BATCH);
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+      try {
+        const response = await network.fetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID ?? "")}/registrar/domain-check`, {
+          method: "POST",
+          signal: controller.signal,
+          headers: { Authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ domains: batch }),
+        });
+        const payload = (await response.json()) as { success?: boolean; result?: { domains?: CloudflareDomain[] }; errors?: { message?: string }[] };
+        if (response.status !== 200 || !payload.success) {
+          failure = `prix Cloudflare indisponible : HTTP ${response.status}${payload.errors?.[0]?.message ? `, ${payload.errors[0].message}` : ""}`;
+          continue;
+        }
+        for (const domain of payload.result?.domains ?? []) notes.set(domain.name.toLowerCase(), cloudflareNote(domain));
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (error) {
+      failure = `prix Cloudflare indisponible : ${errorLabel(error)}`;
+    }
+  }
+  return results.map((result) => {
+    if (result.category !== "domain") return result;
+    const note = notes.get(new URL(result.url).hostname) ?? failure;
+    if (!note) return result;
+    return { ...result, detail: result.detail ? `${result.detail} ; ${note}` : note };
+  });
 }
 
 // ─── npm et GitHub ────────────────────────────────────────────────────
@@ -366,6 +432,13 @@ export interface BrandCheckOptions {
   apps?: boolean;
   trademark?: boolean;
   tech?: boolean;
+  /** Environment holding the register credentials (default: process.env). */
+  env?: Record<string, string | undefined>;
+}
+
+export interface BrandCheckReport {
+  results: CheckResult[];
+  trademarks: TrademarkRecord[];
 }
 
 /** Nom tel qu'il est contrôlé sur les domaines, les réseaux, npm et GitHub : minuscules, sans accent, a-z et 0-9 seulement. */
@@ -374,6 +447,10 @@ export function normalizeName(name: string): string {
 }
 
 export async function brandCheck(name: string, options: BrandCheckOptions, network: Network = realNetwork): Promise<CheckResult[]> {
+  return (await brandCheckReport(name, options, network)).results;
+}
+
+export async function brandCheckReport(name: string, options: BrandCheckOptions, network: Network = realNetwork): Promise<BrandCheckReport> {
   const cleanName = normalizeName(name);
   if (cleanName.length === 0) throw new Error("Le nom doit contenir au moins une lettre ou un chiffre (a-z, 0-9).");
   const pending: Promise<CheckResult>[] = [];
@@ -386,14 +463,15 @@ export async function brandCheck(name: string, options: BrandCheckOptions, netwo
     pending.push(checkAppStore(name, network));
     pending.push(checkGooglePlay(name, network));
   }
-  if (options.trademark !== false) {
-    for (const link of trademarkLinks(name)) pending.push(Promise.resolve(link));
-  }
+  const trademarks = options.trademark !== false ? checkTrademarks(name, network, options.env ?? process.env) : null;
   if (options.tech !== false) {
     pending.push(checkNpm(cleanName, network));
     pending.push(checkGitHub(cleanName, network));
   }
-  return Promise.all(pending);
+  const [checked, registers] = await Promise.all([Promise.all(pending), trademarks]);
+  const results = await addCloudflarePrices(checked, network, options.env ?? process.env);
+  if (registers) results.push(...registers.results);
+  return { results, trademarks: registers?.records ?? [] };
 }
 
 // ─── Mise en forme ────────────────────────────────────────────────────
@@ -417,7 +495,7 @@ function countByStatus(results: CheckResult[], status: CheckStatus): number {
   return results.filter((result) => result.status === status).length;
 }
 
-export function formatResults(name: string, results: CheckResult[]): string {
+export function formatResults(name: string, results: CheckResult[], trademarks: TrademarkRecord[] = []): string {
   const lines: string[] = [];
   lines.push(`# 🔍 Brand Check: "${name}"\n`);
   const checkedName = normalizeName(name);
@@ -425,7 +503,7 @@ export function formatResults(name: string, results: CheckResult[]): string {
   if (usesCheckedName && checkedName !== name) {
     lines.push(
       `Nom contrôlé sur les domaines, les réseaux, npm et GitHub : \`${checkedName}\` (minuscules, sans accent, espace ni tiret). ` +
-        `Les boutiques d'applications et les liens de marques utilisent le nom tel qu'il a été saisi.\n`,
+        `Les boutiques d'applications et les registres de marques reçoivent le nom tel qu'il a été saisi.\n`,
     );
   }
   lines.push(
@@ -447,6 +525,7 @@ export function formatResults(name: string, results: CheckResult[]): string {
       const detail = item.detail ? ` (${item.detail})` : "";
       lines.push(`| ${item.platform} | ${STATUS_LABELS[item.status]}${detail} | ${item.url} |`);
     }
+    if (category === "trademark") lines.push(...formatTrademarkRecords(trademarks));
   }
 
   lines.push("\n## 💡 À retenir\n");
@@ -455,9 +534,13 @@ export function formatResults(name: string, results: CheckResult[]): string {
     const list = (status: CheckStatus) => domainResults.filter((result) => result.status === status).map((result) => result.platform).join(", ") || "aucun";
     lines.push(`Domaines : libres ${list("available")} ; pris ${list("taken")} ; sans verdict ${list("unknown")}.`);
   }
+  const registersQueried = results.some((result) => result.category === "trademark" && result.status !== "unverifiable");
   lines.push(
-    "\n⚠️ Ce tri ne dit rien des marques déposées. Avant d'utiliser le nom, fais une recherche d'antériorité " +
-      "(INPI, TMview) ou consulte un conseil en propriété industrielle.",
+    registersQueried
+      ? "\n⚠️ Les registres ne sont interrogés que sur le nom écrit (identique ou le contenant) : ni les noms proches à l'oreille, " +
+          "ni les logos, ni les dénominations sociales. Avant d'utiliser le nom, fais une recherche d'antériorité complète ou consulte un conseil en propriété industrielle."
+      : "\n⚠️ Ce tri ne dit rien des marques déposées. Avant d'utiliser le nom, fais une recherche d'antériorité " +
+          "(INPI, TMview) ou consulte un conseil en propriété industrielle.",
   );
   return lines.join("\n");
 }

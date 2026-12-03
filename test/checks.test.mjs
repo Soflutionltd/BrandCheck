@@ -13,8 +13,8 @@ import {
   formatResults,
   normalizeName,
   resetRdapBootstrap,
-  trademarkLinks,
 } from "../dist/checks.js";
+import { checkTrademarks } from "../dist/trademarks.js";
 
 const BOOTSTRAP = JSON.stringify({
   services: [
@@ -270,16 +270,21 @@ test("Google Play : pris sur un titre qui est le nom ou commence par lui, incert
 
 // ─── Marques, npm, GitHub ─────────────────────────────────────────────
 
-test("marques : deux liens de recherche, aucun verdict", () => {
-  const links = trademarkLinks("Mon App");
-  assert.equal(links.length, 2);
-  for (const link of links) {
-    assert.equal(link.status, "unverifiable");
-    assert.equal(link.available, null);
-    assert.match(link.url, /Mon%20App/);
+test("marques : sans identifiants, chaque registre dit quelles variables définir", async () => {
+  const network = fakeNetwork();
+  const { results, records } = await checkTrademarks("Mon App", network, {});
+  assert.equal(results.length, 2);
+  assert.equal(records.length, 0);
+  assert.equal(network.calls.length, 0);
+  for (const result of results) {
+    assert.equal(result.status, "unverifiable");
+    assert.equal(result.available, null);
+    assert.match(result.url, /Mon%20App/);
   }
-  assert.match(links[0].url, /^https:\/\/data\.inpi\.fr\/search\?q=/);
-  assert.match(links[1].url, /^https:\/\/www\.tmdn\.org\/tmview\//);
+  assert.match(results[0].detail, /INPI_USERNAME et INPI_PASSWORD/);
+  assert.match(results[1].detail, /EUIPO_CLIENT_ID et EUIPO_CLIENT_SECRET/);
+  assert.match(results[0].url, /^https:\/\/data\.inpi\.fr\/search\?q=/);
+  assert.match(results[1].url, /^https:\/\/www\.tmdn\.org\/tmview\//);
 });
 
 test("npm et GitHub : 404 dispo, 200 pris, le reste incertain", async () => {
@@ -307,7 +312,7 @@ test("brandCheck : un nom sans lettre ni chiffre est refusé", async () => {
 test("le nom contrôlé est sans accent ni séparateur, et le rapport le dit", async () => {
   assert.equal(normalizeName("Café Été-2"), "cafeete2");
   const network = fakeNetwork({ "https://registry.npmjs.org/cafeete2": { status: 404 }, "https://github.com/cafeete2": { status: 404 } });
-  const results = await brandCheck("Café Été-2", { domains: false, social: false, apps: false, trademark: false }, network);
+  const results = await brandCheck("Café Été-2", { domains: false, social: false, apps: false, trademark: false, env: {} }, network);
   assert.deepEqual(results.map((result) => result.status), ["available", "available"]);
   const report = formatResults("Café Été-2", results);
   assert.match(report, /Nom contrôlé sur les domaines, les réseaux, npm et GitHub : `cafeete2`/);
@@ -315,13 +320,13 @@ test("le nom contrôlé est sans accent ni séparateur, et le rapport le dit", a
 });
 
 test("brandCheck : les options coupent les familles de contrôles", async () => {
-  const results = await brandCheck("monapp", { domains: false, social: false, apps: false, tech: false }, fakeNetwork());
+  const results = await brandCheck("monapp", { domains: false, social: false, apps: false, tech: false, env: {} }, fakeNetwork());
   assert.deepEqual(results.map((result) => result.category), ["trademark", "trademark"]);
 });
 
 test("le rapport compte les quatre statuts et ne recommande jamais de foncer", async () => {
   const network = fakeNetwork({ "https://rdap.example-registry.test/v1/domain/monapp.com": { status: 404 }, "https://rdap.example-fr.test/domain/monapp.fr": { status: 404 } });
-  const results = [await checkDomain("monapp", "com", network), await checkDomain("monapp", "fr", network), ...trademarkLinks("monapp")];
+  const results = [await checkDomain("monapp", "com", network), await checkDomain("monapp", "fr", network), ...(await checkTrademarks("monapp", network, {})).results];
   const report = formatResults("monapp", results);
   assert.match(report, /✅ 2 dispo · ❌ 0 pris · ❓ 0 incertain · 🔗 2 non vérifiable/);
   assert.match(report, /Domaines : libres \.com, \.fr ; pris aucun ; sans verdict aucun\./);
