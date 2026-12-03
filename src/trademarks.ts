@@ -233,17 +233,28 @@ export function inpiContainsQuery(name: string): string {
 
 type InpiHit = Record<string, unknown>;
 
+/** The register escapes some characters as XML entities: "Charly&apos;s APPLE". */
+function decodeEntities(text: string): string {
+  return text.replace(/&(apos|quot|amp|lt|gt|#\d+);/g, (entity, code: string) => {
+    if (code.startsWith("#")) return String.fromCodePoint(Number(code.slice(1)));
+    return { apos: "'", quot: '"', amp: "&", lt: "<", gt: ">" }[code] ?? entity;
+  });
+}
+
 /** A hit is either { fields: [{ name, value }] } or a flat object; values may be strings or arrays. */
 function inpiFields(hit: InpiHit): Map<string, string[]> {
   const fields = new Map<string, string[]>();
   const add = (key: string, value: unknown) => {
-    const values = (Array.isArray(value) ? value : [value]).filter((item) => item !== null && item !== undefined).map(String);
+    const values = (Array.isArray(value) ? value : [value]).filter((item) => item !== null && item !== undefined).map((item) => decodeEntities(String(item)).trim());
     fields.set(key, [...(fields.get(key) ?? []), ...values]);
   };
   if (Array.isArray(hit.fields)) {
     for (const field of hit.fields as { name?: string; value?: unknown; values?: unknown }[]) {
       if (field.name) add(field.name, field.value ?? field.values);
     }
+    // The prefixed number (WO1806035, EU10164788, FR5271826) is only in the notice link.
+    const href = (hit.xml as { href?: unknown } | undefined)?.href;
+    if (typeof href === "string") add("NoticeNumber", href.split("/").pop());
   } else {
     for (const [key, value] of Object.entries(hit)) add(key, value);
   }
@@ -255,7 +266,7 @@ export function inpiState(status: string): TrademarkState {
   const text = status.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   if (/(expir|non renouvel|caduc|lapsed)/.test(text)) return "expired";
   if (/(rejet|refus|irrecevab)/.test(text)) return "refused";
-  if (/(retir|abandon|desist|withdrawn)/.test(text)) return "withdrawn";
+  if (/(retir|retrait|abandon|desist|withdrawn)/.test(text)) return "withdrawn";
   if (/(annul|radi|dechu|decheance|nullite|renonc|cancel|surrender|invalid|revoked)/.test(text)) return "cancelled";
   if (/(enregistr|renouvel|vigueur|registered|renewed)/.test(text)) return "live";
   if (/(depos|publi|examen|opposition|en cours|filed|pending|application)/.test(text)) return "pending";
@@ -283,10 +294,24 @@ function parseClasses(values: string[]): number[] {
   return [...classes].sort((left, right) => left - right);
 }
 
-function inpiOffice(number: string, collection: string | undefined): string {
-  const prefix = number.slice(0, 2).toUpperCase();
-  if (["FR", "EU", "EM", "WO"].includes(prefix)) return prefix === "EU" ? "EM" : prefix;
-  return collection?.toUpperCase() === "EU" ? "EM" : (collection?.toUpperCase() ?? "FR");
+/** ukey prefixes of the three INPI collections. */
+const INPI_COLLECTIONS: Record<string, string> = { FMARK: "FR", CTMARK: "EM", TMINT: "WO" };
+
+function inpiOffice(noticeNumber: string | undefined, ukey: string | undefined): string | null {
+  const prefix = noticeNumber?.slice(0, 2).toUpperCase();
+  if (prefix === "FR" || prefix === "WO") return prefix;
+  if (prefix === "EU" || prefix === "EM") return "EM";
+  return INPI_COLLECTIONS[ukey?.split("|")[0]?.toUpperCase() ?? ""] ?? null;
+}
+
+/** "20340520" as a date, or null. */
+function parseCompactDate(value: string | undefined): Date | null {
+  const match = /^(\d{4})(\d{2})(\d{2})$/.exec(value ?? "");
+  return match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null;
+}
+
+function frenchDate(date: Date): string {
+  return date.toISOString().slice(0, 10).split("-").reverse().join("/");
 }
 
 function firstNumber(...values: unknown[]): number | null {
@@ -297,7 +322,7 @@ function firstNumber(...values: unknown[]): number | null {
   return null;
 }
 
-export function parseInpiHits(name: string, payload: unknown): ParsedHits {
+export function parseInpiHits(name: string, payload: unknown, now: number = Date.now()): ParsedHits {
   const body = (payload ?? {}) as { results?: unknown; hits?: unknown; content?: unknown; metadata?: { count?: unknown; total?: unknown }; total?: unknown; count?: unknown };
   const list = body.results ?? body.hits ?? body.content;
   if (!Array.isArray(list)) throw new Error("recherche INPI : réponse sans liste de résultats, format inattendu");
@@ -311,14 +336,26 @@ export function parseInpiHits(name: string, payload: unknown): ParsedHits {
     const first = (key: string) => fields.get(key)?.[0];
     const markName = first("Mark") ?? first("MARK") ?? first("Mark_Exp") ?? "";
     const rawNumber = first("ApplicationNumber") ?? first("documentId") ?? "";
-    if (!markName || !rawNumber) {
+    const office = inpiOffice(first("NoticeNumber"), first("ukey"));
+    if (!markName || !rawNumber || !office) {
       unreadable += 1;
       continue;
     }
-    const office = inpiOffice(rawNumber, first("Collection") ?? first("collection") ?? first("ukey")?.slice(0, 2));
     const number = /^[A-Z]{2}/i.test(rawNumber) ? rawNumber.toUpperCase() : `${office === "EM" ? "EU" : office}${rawNumber}`;
     const status = first("MarkCurrentStatusCode") ?? first("MarkCurrentStatus") ?? first("Status") ?? "";
-    const state = inpiState(status);
+    const expiry = parseCompactDate(first("ExpiryDate"));
+    // International registrations carry no status: the expiry date tells whether they are in force.
+    let state = inpiState(status);
+    let statusLabel = status ? `${STATE_LABELS[state]} (${status})` : STATE_LABELS[state];
+    if (!status && expiry) {
+      state = expiry.getTime() > now ? "live" : "expired";
+      statusLabel = `${STATE_LABELS[state]} (échéance ${frenchDate(expiry)})`;
+    }
+    const designated = (fields.get("DesignatedCountryCode") ?? []).map((code) => (code === "EM" ? "UE" : code));
+    if (office === "WO" && designated.length > 0) {
+      const more = designated.length > 8 ? ` et ${designated.length - 8} autres` : "";
+      statusLabel += `, désigne ${designated.slice(0, 8).join(", ")}${more}`;
+    }
     const compact = compactName(markName);
     if (!compact.includes(target)) continue; // NGram noise: the name must appear, spaces and signs aside
     records.push({
@@ -328,7 +365,7 @@ export function parseInpiHits(name: string, payload: unknown): ParsedHits {
       name: markName,
       holder: first("DEPOSANT") ?? first("DEPOTIT") ?? first("Applicant") ?? null,
       state,
-      statusLabel: status ? `${STATE_LABELS[state]} (${status})` : STATE_LABELS[state],
+      statusLabel,
       classes: parseClasses([...(fields.get("ClassNumber") ?? []), ...(fields.get("CLASSNUMBER") ?? [])]),
       url: `https://data.inpi.fr/marques/${number}`,
       exact: compact === target,
@@ -355,7 +392,7 @@ export async function checkInpi(name: string, network: Network, env: Env = proce
       body: JSON.stringify({
         collections: ["FR", "EU", "WO"],
         query,
-        fields: ["ApplicationNumber", "Mark", "ClassNumber", "MarkCurrentStatusCode", "DEPOSANT", "ukey"],
+        fields: ["ApplicationNumber", "Mark", "ClassNumber", "MarkCurrentStatusCode", "DEPOSANT", "ukey", "ExpiryDate", "DesignatedCountryCode"],
         size: MAX_RESULTS,
         position: 0,
       }),

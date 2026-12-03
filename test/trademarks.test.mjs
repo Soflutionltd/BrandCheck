@@ -11,6 +11,7 @@ import {
   inpiExactQuery,
   inpiState,
   nameVariants,
+  parseInpiHits,
   resetEuipoToken,
   resetInpiSession,
 } from "../dist/trademarks.js";
@@ -36,23 +37,35 @@ function json(status, body, headers = []) {
   return new Response(JSON.stringify(body), { status, headers: [["content-type", "application/json"], ...headers] });
 }
 
-function inpiHit(number, mark, status, classes, holder) {
+// Real INPI shape: ApplicationNumber without prefix, the prefixed number only in the notice link,
+// repeated fields with value null and an array in values, no status on international marks.
+const COLLECTIONS = { FR: "FMARK", EU: "CTMARK", WO: "TMINT" };
+
+function inpiHit(number, mark, status, classes, holder, extra = {}) {
+  const digits = number.slice(2);
+  const field = (name, content) => (Array.isArray(content) ? { name, value: null, values: content } : { name, value: content });
+  const fields = [
+    field("ApplicationNumber", digits),
+    field("Mark", mark),
+    field("ClassNumber", classes.length === 1 ? classes[0] : classes),
+    field("ukey", `${COLLECTIONS[number.slice(0, 2)]}|${digits}`),
+  ];
+  if (status) fields.push(field("MarkCurrentStatusCode", status));
+  if (holder) fields.push(field("DEPOSANT", holder));
+  for (const [name, content] of Object.entries(extra)) fields.push(field(name, content));
   return {
-    documentId: number,
-    fields: [
-      { name: "ApplicationNumber", value: number },
-      { name: "Mark", value: mark },
-      { name: "MarkCurrentStatusCode", value: status },
-      { name: "ClassNumber", value: classes },
-      { name: "DEPOSANT", value: holder },
-    ],
+    documentId: digits,
+    xml: { href: `https://api-gateway.inpi.fr/services/apidiffusion/api/marques/notice/${number}` },
+    fields,
   };
 }
 
 const INPI_RESULTS = {
-  metadata: { count: 3 },
+  metadata: { count: 7 },
   results: [
-    inpiHit("WO1806035", "LIGHT FRAME", "Marque enregistrée", ["42"], "Light Frame Ltd"),
+    inpiHit("WO1806035", "LIGHT FRAME", null, ["42"], "Light Frame, Ltd.", { ExpiryDate: "20340520", DesignatedCountryCode: ["CH", "EM"] }),
+    inpiHit("WO746259", "LIGHTFRAME", null, ["9"], "Ancien Titulaire", { ExpiryDate: "20201024", DesignatedCountryCode: ["FR"] }),
+    inpiHit("EU4981486", "LightFrame", "Registration surrendered", ["9", "11", "16"], "Autre Titulaire"),
     inpiHit("FR4000001", "LIGHTFRAME STUDIO", "Marque enregistrée", ["9", "41"], "Studio Exemple"),
     inpiHit("FR3000002", "Lightframe", "Marque expirée", ["16"], "Ancien Titulaire"),
     inpiHit("FR3000003", "LIGHT FRAMES PRO", "Marque enregistrée", ["7"], "Autre Titulaire"),
@@ -106,6 +119,22 @@ test("statuts INPI : libellés lus sans tenir compte des accents", () => {
   assert.equal(inpiState("WITHDRAWN"), "withdrawn");
   assert.equal(inpiState("Surrendered"), "cancelled");
   assert.equal(inpiState("Marque déchue"), "cancelled");
+  assert.equal(inpiState("Registration expired"), "expired");
+  assert.equal(inpiState("Registration surrendered"), "cancelled");
+  assert.equal(inpiState("Demande publiée"), "pending");
+  assert.equal(inpiState("Demande totalement rejetée"), "refused");
+  assert.equal(inpiState("Marque ayant fait l'objet d'un retrait total"), "withdrawn");
+});
+
+test("INPI : entités XML décodées, marque sans numéro préfixé ni collection illisible", () => {
+  const parsed = parseInpiHits("charlys", {
+    results: [
+      inpiHit("FR4983832", "Charly&apos;s", "Marque ayant fait l&apos;objet d&apos;un retrait total", ["30"], "Exemple &amp; Fils"),
+      { documentId: "123", fields: [{ name: "ApplicationNumber", value: "123" }, { name: "Mark", value: "CHARLYS" }] },
+    ],
+  });
+  assert.equal(parsed.unreadable, 1);
+  assert.deepEqual(parsed.records.map((record) => [record.name, record.holder, record.state]), [["Charly's", "Exemple & Fils", "withdrawn"]]);
 });
 
 // ─── INPI ─────────────────────────────────────────────────────────────
@@ -129,11 +158,17 @@ test("INPI : connexion XSRF puis cookies, nom exact séparé des noms qui le con
   assert.deepEqual({ office: wo.office, name: wo.name, holder: wo.holder, state: wo.state, classes: wo.classes, exact: wo.exact }, {
     office: "WO",
     name: "LIGHT FRAME",
-    holder: "Light Frame Ltd",
+    holder: "Light Frame, Ltd.",
     state: "live",
     classes: [42],
     exact: true,
   });
+  assert.match(wo.statusLabel, /^en vigueur \(échéance 20\/05\/2034\), désigne CH, UE$/);
+  assert.equal(wo.url, "https://data.inpi.fr/marques/WO1806035");
+  const oldWo = records.find((record) => record.number === "WO746259");
+  assert.equal(oldWo.state, "expired", "enregistrement international sans statut, échéance passée");
+  const eu = records.find((record) => record.number === "EU4981486");
+  assert.deepEqual({ office: eu.office, state: eu.state, classes: eu.classes }, { office: "EM", state: "cancelled", classes: [9, 11, 16] });
   assert.equal(records.find((record) => record.number === "FR3000002").state, "expired");
   assert.equal(records.find((record) => record.number === "FR4000001").exact, false);
   assert.equal(records.find((record) => record.number === "FR3000003").exact, false, "« LIGHT FRAMES PRO » contient le nom : il reste");
@@ -300,13 +335,13 @@ test("les deux registres : une même marque n'apparaît qu'une fois", async () =
   const { results, records } = await checkTrademarks("lightframe", net, { ...INPI_ENV, ...EUIPO_ENV });
   assert.deepEqual(results.map((result) => result.status), ["taken", "taken"]);
   assert.equal(records.length, 1);
-  assert.equal(records[0].holder, "Light Frame Ltd");
+  assert.equal(records[0].holder, "Light Frame, Ltd.");
 });
 
 test("rapport : nom exact puis noms qui le contiennent, classes 9, 35 et 42 en gras", async () => {
   const { results, records } = await checkTrademarks("lightframe", network(inpiHandler()), INPI_ENV);
   const lines = formatTrademarkRecords(records).join("\n");
-  assert.match(lines, /\*\*Nom exact\*\* \(2\)[\s\S]*LIGHT FRAME\*\* \[WO1806035\][\s\S]*Light Frame Ltd : en vigueur[\s\S]*classes \*\*42\*\* ⚠️/);
+  assert.match(lines, /\*\*Nom exact\*\* \(4\)[\s\S]*LIGHT FRAME\*\* \[WO1806035\][\s\S]*Light Frame, Ltd\. : en vigueur[\s\S]*classes \*\*42\*\* ⚠️/);
   assert.match(lines, /\*\*Contient le nom\*\* \(2\)[\s\S]*LIGHTFRAME STUDIO/);
   assert.ok(lines.indexOf("Nom exact") < lines.indexOf("Contient le nom"));
   const report = formatResults("lightframe", results, records);
