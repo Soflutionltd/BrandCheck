@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.soflution/brandcheck",
+  "title": "BrandCheck",
+  "description": "First look at whether a name is taken: domains, social handles, app stores, npm, GitHub.",
+  "version": "0.0.0",
+  "websiteUrl": "https://soflutionltd.github.io/BrandCheck/",
+  "repository": {
+    "url": "https://github.com/Soflutionltd/BrandCheck",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/Soflutionltd/BrandCheck/releases/download/TAG/brandcheck.mcpb",
+      "fileSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

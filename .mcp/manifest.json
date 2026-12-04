@@ -1,0 +1,33 @@
+{
+  "manifest_version": "0.3",
+  "name": "brandcheck",
+  "display_name": "BrandCheck",
+  "version": "0.0.0",
+  "description": "A first look at whether a name is already in use: domain names, social handles, app stores, npm and GitHub.",
+  "long_description": "BrandCheck gives an AI assistant a first look at whether a name is already in use on domain names, social networks, app stores, npm, GitHub and the INPI and EUIPO trademark registers. It runs on your computer and queries public websites and official registers. It is a pre-check, not a full trademark clearance and not legal advice.",
+  "author": {
+    "name": "Soflution",
+    "url": "https://github.com/Soflutionltd"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Soflutionltd/BrandCheck.git"
+  },
+  "homepage": "https://soflutionltd.github.io/BrandCheck/",
+  "support": "https://github.com/Soflutionltd/BrandCheck/issues",
+  "license": "MIT",
+  "keywords": ["mcp", "brand", "domain", "trademark", "availability"],
+  "server": {
+    "type": "node",
+    "entry_point": "bin/supervise.cjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/bin/supervise.cjs"],
+      "env": {}
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "linux"],
+    "runtimes": { "node": ">=20.0.0" }
+  }
+}

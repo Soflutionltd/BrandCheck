@@ -4,3 +4,7 @@ dist/
 *.d.ts
 *.map
 !src/
+
+# MCPB bundle build output
+mcpb-bundle/
+*.mcpb
